@@ -95,18 +95,19 @@ fn load_window_icon() -> Option<Icon> {
 
 /// The render hub for the backend the device settings carry.
 ///
-/// A CPU choice is fixed as it stands. Everything else probes the machine,
-/// exactly as a first launch does: on a GPU the hub picks `UrxWgpu` itself,
-/// without one it picks `UrxCpu`, which presents in software instead of
-/// failing. The vello names are what an older build wrote — a GPU one keeps
-/// its GPU meaning, a CPU one its CPU meaning — and the browser-only name is
-/// no native choice at all, so it probes again.
+/// Only a choice made in the picker is a choice: `UrxCpu` is fixed as it
+/// stands. Everything else probes the machine, exactly as a first launch
+/// does: on a GPU the hub picks `UrxWgpu` itself, without one it picks
+/// `UrxCpu`, which presents in software instead of failing. A GPU pick is
+/// probed for too, so it lands on `UrxCpu` where there is no GPU to paint
+/// with. The vello names are what an older build wrote for a family that is
+/// gone, a CPU one included, and the browser-only name is no native choice
+/// at all: none of them chooses here.
 fn render_hub_for(saved: Option<mlc_core::user_profile::device_settings::RenderBackend>) -> RenderHub {
     use mlc_core::user_profile::device_settings::RenderBackend as Saved;
     match saved {
-        Some(Saved::UrxCpu | Saved::VelloCpu | Saved::TinySkia) => RenderHub::fixed(HubBackend::UrxCpu),
-        Some(Saved::UrxWgpu | Saved::VelloGpu | Saved::InstancedWgpu | Saved::VelloHybrid | Saved::Canvas2d)
-        | None => RenderHub::autodetect(RenderFamily::Urx),
+        Some(Saved::UrxCpu) => RenderHub::fixed(HubBackend::UrxCpu),
+        _ => RenderHub::autodetect(RenderFamily::Urx),
     }
 }
 
@@ -1612,6 +1613,9 @@ impl App<'_> {
         // The render hub for the saved backend. A first launch (no saved
         // backend, or the browser-only name) takes the hub's own pick and
         // perf defaults, and saves both so the next launch finds a choice.
+        // An older build's vello name is no choice either: the hub probes at
+        // every launch until the user picks, and the fps and MSAA stand as
+        // saved.
         let render_hub = render_hub_for(ds_init.render_backend);
         let render_backend = panel_backend(render_hub.active());
         let (fps_limit, msaa_samples) = if matches!(
