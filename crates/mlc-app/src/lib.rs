@@ -24,6 +24,10 @@ pub mod agent;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use agent as gate4agent;
 
+// uzor 1.5.34 moved the state-mutating coordinator calls (begin/end_frame,
+// process_*) onto this trait; ChartApp still drives its own coordinator.
+use uzor::input::driver::CoordinatorDriver;
+
 pub mod chart_container;
 pub mod chart_container_leaf;
 pub mod chart_panel_bridge;
@@ -7900,7 +7904,6 @@ impl ChartApp {
                                     );
                                 }
 
-                                self.input_coordinator.borrow_mut().pop_layer(&ov_layer);
                             }
                         }
                     }
@@ -8659,7 +8662,6 @@ impl ChartApp {
                             );
                         }
 
-                        self.input_coordinator.borrow_mut().pop_layer(&ov_layer);
                     }
                 }
             }
@@ -8970,7 +8972,6 @@ impl ChartApp {
                 }
             }
 
-            self.input_coordinator.borrow_mut().pop_layer(&tb_layer);
 
             // Register dropdown hit zones (higher z-order)
             if let Some(ref dd) = toolbar_result.dropdown_result {
@@ -9015,7 +9016,6 @@ impl ChartApp {
                     );
                 }
 
-                self.input_coordinator.borrow_mut().pop_layer(&dd_layer);
 
                 // Hover-based submenu: if draw_dropdown detected the pointer is over a
                 // submenu-trigger item, open that submenu immediately (no click required).
@@ -9335,7 +9335,6 @@ impl ChartApp {
                                     );
                                 }
                             }
-                            self.input_coordinator.borrow_mut().pop_layer(&ov_layer);
                         }
                     }
                     None => {
@@ -9466,7 +9465,6 @@ impl ChartApp {
                                 );
                             }
                         }
-                        self.input_coordinator.borrow_mut().pop_layer(&tch_layer);
 
                         if let Some(ref dd) = th_result.dropdown_result {
                             let dd_layer = ZLayer::Dropdown.push_named(&mut self.input_coordinator.borrow_mut(), "tch_dropdown");
@@ -9484,7 +9482,6 @@ impl ChartApp {
                                     &dd_layer,
                                 );
                             }
-                            self.input_coordinator.borrow_mut().pop_layer(&dd_layer);
                         }
                     }
 
@@ -9598,7 +9595,6 @@ impl ChartApp {
                                     );
                                 }
                             }
-                            self.input_coordinator.borrow_mut().pop_layer(&tch_layer);
 
                             if let Some(ref dd) = th_result.dropdown_result {
                                 let dd_layer = ZLayer::Dropdown.push_named(&mut self.input_coordinator.borrow_mut(), "tch_dropdown");
@@ -9616,7 +9612,6 @@ impl ChartApp {
                                         &dd_layer,
                                     );
                                 }
-                                self.input_coordinator.borrow_mut().pop_layer(&dd_layer);
                             }
                         }
                         out_trading_header_result = Some(th_result);
@@ -9668,7 +9663,6 @@ impl ChartApp {
                                 &tch_layer,
                             );
                         }
-                        self.input_coordinator.borrow_mut().pop_layer(&tch_layer);
                         if let Some(ref dd) = th_result.dropdown_result {
                             let dd_layer = ZLayer::Dropdown.push_named(&mut self.input_coordinator.borrow_mut(), "tch_dropdown");
                             self.input_coordinator.borrow_mut().register_on_layer(
@@ -9685,7 +9679,6 @@ impl ChartApp {
                                     &dd_layer,
                                 );
                             }
-                            self.input_coordinator.borrow_mut().pop_layer(&dd_layer);
                         }
                     }
                     out_trading_header_result = Some(th_result);

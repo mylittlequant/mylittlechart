@@ -10,8 +10,8 @@ description = "TinySkiaChartRenderContext, a chart-aware wrapper over tiny-skia.
 name = "mlc_app_render_context_tiny_skia"
 
 [dependencies]
-uzor = "=1.5.3"
-uzor-render-tiny-skia = "=1.5.3"
+uzor = { version = "=1.5.57", path = "../../../uzor/uzor" }
+uzor-render-tiny-skia = { version = "=1.5.57", path = "../../../uzor/uzor-render-tiny-skia" }
 mlc-core = { version = "0.5.656", path = "../mlc-core", package = "mylittlechart-core" }
 
 [lints]

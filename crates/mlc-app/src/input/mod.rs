@@ -15,6 +15,10 @@
 #[cfg(target_arch = "wasm32")]
 use crate::agent as gate4agent;
 
+// uzor 1.5.34 moved the state-mutating coordinator calls (begin/end_frame,
+// process_*) onto this trait; ChartApp still drives its own coordinator.
+use uzor::input::driver::CoordinatorDriver;
+
 
 mod sliders;
 mod color_picker;

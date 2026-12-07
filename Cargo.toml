@@ -79,7 +79,9 @@ strip = "none"
 [profile.dev.package.mylittlechart-backend-indicator-engine]
 opt-level = 2
 
-# digdigdig3, digdigdig3-station, and digdigdig3-core come from crates.io.
-# Direct pins are "=0.3.32". uzor is crates.io 1.5.3. mylittleindicators
-# is the exact pin "=0.2.1". Family::Candle maps to Custom.
+# digdigdig3 and digdigdig3-station are the local checkout
+# (`../../../digdigdig3/crates/...`), exact version pin "=0.3.33". The uzor
+# family is the local checkout through the ignored `../../../uzor/<crate>`
+# junction, exact version pin "=1.5.57". mylittleindicators is the exact pin
+# "=0.2.1". Family::Candle maps to Custom.
 # No path patch. mlc-promo stays "=0.1.8".
