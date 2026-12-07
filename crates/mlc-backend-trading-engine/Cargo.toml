@@ -10,7 +10,7 @@ description = "Trading value types, config, and read-only snapshots."
 name = "mlc_backend_trading_engine"
 
 [dependencies]
-digdigdig3 = "=0.3.32"
+digdigdig3 = { version = "=0.3.33", path = "../../../digdigdig3/crates/digdigdig3" }
 mlc-core = { version = "0.5.656", path = "../mlc-core", package = "mylittlechart-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

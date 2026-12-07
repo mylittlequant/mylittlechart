@@ -236,6 +236,7 @@ pub struct DataBubble {
     /// series is then the kline socket: each `BarUpdate` upserts here.
     /// `replace_bars` / `clear_bars` clear it so a later REST page owns
     /// the series again. Runtime-only. Not persisted. A clone starts unarmed.
+    #[cfg(feature = "onion")]
     pub ws_kline_display: bool,
 
     /// Who owns writes into `bars` right now (single-writer contract).
@@ -546,6 +547,7 @@ impl DataBubble {
             prev_close_price: None,
             connection_status: ConnectionStatus::default(),
             bars: Vec::new(),
+            #[cfg(feature = "onion")]
             ws_kline_display: false,
             bars_source: BarsSource::default(),
             bars_generation: mlc_core::chart_type::BarsGeneration::NONE,
@@ -602,7 +604,10 @@ impl DataBubble {
     /// generation N" (see [`mlc_core::chart_type::BarsGeneration`]'s doc
     /// comment).
     pub fn replace_bars(&mut self, bars: Vec<mlc_core::Bar>) {
-        self.ws_kline_display = false;
+        #[cfg(feature = "onion")]
+        {
+            self.ws_kline_display = false;
+        }
         self.bars = bars;
         self.bump_bars_generation();
     }
@@ -611,6 +616,7 @@ impl DataBubble {
     /// Upsert one kline-socket bar into the display series and arm
     /// [`Self::ws_kline_display`]. Same open time replaces the last bar.
     /// A newer open time appends. Returns whether a new bar was appended.
+    #[cfg(feature = "onion")]
     pub fn upsert_ws_kline(&mut self, bar: mlc_core::Bar) -> bool {
         self.ws_kline_display = true;
         let id = Self::kline_bar_identity(bar);
@@ -626,6 +632,7 @@ impl DataBubble {
 
     /// Same open-time identity `fold_on_live_1m` uses: the source
     /// millisecond stamp when the bar has one, otherwise the second stamp.
+    #[cfg(feature = "onion")]
     fn kline_bar_identity(bar: mlc_core::Bar) -> i64 {
         if bar.derived_ts_ms != 0 { bar.derived_ts_ms } else { bar.timestamp }
     }
@@ -635,7 +642,10 @@ impl DataBubble {
     /// the stale generation left over from the OLD type must not survive
     /// to be mistaken for the new one.
     pub fn clear_bars(&mut self) {
-        self.ws_kline_display = false;
+        #[cfg(feature = "onion")]
+        {
+            self.ws_kline_display = false;
+        }
         self.bars.clear();
         self.bump_bars_generation();
     }
@@ -1076,6 +1086,7 @@ impl Clone for DataBubble {
             connection_status: self.connection_status,
             // === Per-Kind storage (Phase X0) ===
             bars: self.bars.clone(),
+            #[cfg(feature = "onion")]
             ws_kline_display: false,
             bars_source: self.bars_source,
             bars_generation: self.bars_generation,
@@ -1147,6 +1158,7 @@ mod refold_debounce_tests {
     }
 
     #[test]
+    #[cfg(feature = "onion")]
     fn upsert_ws_kline_replaces_same_open_and_appends_the_next() {
         let mut b = bubble();
         let a = mlc_core::Bar {

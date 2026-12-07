@@ -345,6 +345,7 @@ pub fn account_type_to_label(at: digdigdig3::AccountType) -> &'static str {
 /// Clearnet stays Binance BTCUSDT spot. An onion page opens on Bybit
 /// BTCUSDT futures (cross): Binance REST does not answer over Tor, so that
 /// chart must not be the first paint. A saved preset is not rewritten.
+#[cfg(feature = "onion")]
 pub(crate) fn fresh_chart_seed(page_onion: bool) -> (digdigdig3::ExchangeId, &'static str, digdigdig3::AccountType) {
     if page_onion {
         (digdigdig3::ExchangeId::Bybit, "BTCUSDT", digdigdig3::AccountType::FuturesCross)
@@ -353,7 +354,25 @@ pub(crate) fn fresh_chart_seed(page_onion: bool) -> (digdigdig3::ExchangeId, &'s
     }
 }
 
-#[cfg(test)]
+#[cfg(not(feature = "onion"))]
+pub(crate) fn fresh_chart_seed() -> (digdigdig3::ExchangeId, &'static str, digdigdig3::AccountType) {
+    (digdigdig3::ExchangeId::Binance, "BTCUSDT", digdigdig3::AccountType::Spot)
+}
+
+#[cfg(all(test, not(feature = "onion")))]
+mod fresh_chart_seed_tests {
+    use super::fresh_chart_seed;
+
+    #[test]
+    fn a_build_without_onion_opens_on_binance_spot() {
+        assert_eq!(
+            fresh_chart_seed(),
+            (digdigdig3::ExchangeId::Binance, "BTCUSDT", digdigdig3::AccountType::Spot)
+        );
+    }
+}
+
+#[cfg(all(test, feature = "onion"))]
 mod fresh_chart_seed_tests {
     use super::{account_type_to_label, fresh_chart_seed};
 
@@ -3946,8 +3965,11 @@ impl ChartApp {
             // Bybit futures so the broken Binance REST chart is not the
             // first paint. A saved preset took the branch above.
             let bar_count = app.core.user().profile().domain.bar_count as usize;
+            #[cfg(feature = "onion")]
             let (seed_exchange, seed_symbol, seed_account) =
                 fresh_chart_seed(mlc_backend_data_bridge::page_is_onion());
+            #[cfg(not(feature = "onion"))]
+            let (seed_exchange, seed_symbol, seed_account) = fresh_chart_seed();
             app.seed_default_chart(
                 seed_exchange,
                 seed_symbol,
@@ -4229,8 +4251,11 @@ impl ChartApp {
         // Seed active window. Clearnet: Binance/BTCUSDT/spot/1H.
         // Onion: Bybit/BTCUSDT/futures/1H.
         let bar_count = app.core.user().profile().domain.bar_count as usize;
+        #[cfg(feature = "onion")]
         let (seed_exchange, seed_symbol, seed_account) =
             fresh_chart_seed(mlc_backend_data_bridge::page_is_onion());
+        #[cfg(not(feature = "onion"))]
+        let (seed_exchange, seed_symbol, seed_account) = fresh_chart_seed();
         app.seed_default_chart(
             seed_exchange,
             seed_symbol,
@@ -5191,8 +5216,11 @@ impl ChartApp {
                 let _t_nw_fresh = web_time::Instant::now();
                 let (seed_symbol, seed_exchange_name, seed_account_type_label, seed_timeframe) =
                     new_window_seed.clone().unwrap_or_else(|| {
+                        #[cfg(feature = "onion")]
                         let (exchange_id, symbol, account_type) =
                             fresh_chart_seed(mlc_backend_data_bridge::page_is_onion());
+                        #[cfg(not(feature = "onion"))]
+                        let (exchange_id, symbol, account_type) = fresh_chart_seed();
                         (
                             symbol.to_string(),
                             exchange_id.as_str().to_string(),

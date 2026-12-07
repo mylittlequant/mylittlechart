@@ -61,7 +61,7 @@ uzor-render-canvas2d  = "=1.5.3"
 # uzor-render-vello-hybrid = { version = "=1.4.16", optional = true }
 # uzor-render-vello-gpu    = { version = "=1.4.16", optional = true }
 
-digdigdig3 = "=0.3.32"
+digdigdig3 = { version = "=0.3.33", path = "../../../digdigdig3/crates/digdigdig3" }
 
 # wasm-bindgen ecosystem
 wasm-bindgen         = "0.2"
@@ -140,6 +140,9 @@ base64   = { workspace = true, optional = true }
 
 [features]
 default = []
+# Onion vhost: a web hosting that serves the wasm build over Tor adds this
+# (with `cloud`). Off by default, and no native build can turn it on.
+onion = ["mlc-app/onion"]
 # Server connectivity (auth + sync via /api/*). Enabled for official builds
 # (package-app.sh passes --features cloud); OSS self-builds stay local-only.
 cloud = ["dep:mlc-cloud", "dep:mlc-vault", "dep:mlc-messenger", "dep:mlc-messenger-model", "dep:zeroize", "dep:base64", "mlc-core/cloud", "mlc-app-layout/cloud", "mlc-app/cloud", "mlc-app-input-shell/cloud"]

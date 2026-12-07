@@ -788,6 +788,7 @@ impl ChartApp {
                 // successful REST page stays the only display writer.
                 // Fold-owned, footprint, and trade-built windows are
                 // skipped; the loop below still does not write their bars.
+                #[cfg(feature = "onion")]
                 if mlc_backend_data_bridge::page_is_onion() {
                     let mut onion_hits: Vec<(mlc_core::state::ChartId, mlc_core::ids::BubbleId, bool)> = Vec::new();
                     for (cid_bu, (win_sym, win_at, is_derived, is_trade_built, win_exch)) in &instrument_by_cid_bu {
@@ -1957,6 +1958,7 @@ fn warmup_requests_per_minute(exchange_id: digdigdig3::ExchangeId) -> u32 {
 /// the kline socket already owns the series, or REST has failed and the
 /// series is still empty. Clearnet, an in-flight REST load, and a
 /// non-empty REST series all stay false.
+#[cfg(feature = "onion")]
 pub(crate) fn onion_ws_kline_should_seed(
     page_onion: bool,
     rest_failed: bool,
@@ -1966,7 +1968,7 @@ pub(crate) fn onion_ws_kline_should_seed(
     page_onion && (already || (rest_failed && bars_empty))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "onion"))]
 mod onion_ws_kline_seed_tests {
     use super::onion_ws_kline_should_seed;
 

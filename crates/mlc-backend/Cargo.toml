@@ -9,6 +9,12 @@ description = "Shared data plane (bridge + bubble + indicators + trading + prese
 [lib]
 name = "mlc_backend"
 
+[features]
+# Onion page (web hosting on an onion vhost): the display series may be fed
+# by the kline socket once REST has failed (`ws_kline_display`). Off by
+# default; `mylittlechart-app` turns it on with its own `onion`.
+onion = []
+
 [dependencies]
 web-time = "1"
 log = "0.4"
@@ -17,8 +23,8 @@ mlc-vault = { version = "0.5.656", path = "../mlc-vault", package = "mylittlecha
 mlc-backend-indicator-engine = { version = "0.1.0", path = "../mlc-backend-indicator-engine", package = "mylittlechart-backend-indicator-engine" }
 mlc-backend-data-bridge = { version = "0.5.656", path = "../mlc-backend-data-bridge", package = "mylittlechart-backend-data-bridge" }
 mlc-backend-trading-engine = { version = "0.5.656", path = "../mlc-backend-trading-engine", package = "mylittlechart-backend-trading-engine" }
-digdigdig3 = "=0.3.32"
-digdigdig3-station = "=0.3.32"
+digdigdig3 = { version = "=0.3.33", path = "../../../digdigdig3/crates/digdigdig3" }
+digdigdig3-station = { version = "=0.3.33", path = "../../../digdigdig3/crates/digdigdig3-station" }
 dashmap = "6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

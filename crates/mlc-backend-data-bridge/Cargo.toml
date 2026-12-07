@@ -9,6 +9,12 @@ description = "Live data bridge from exchange connectors into the sync chart."
 [lib]
 name = "mlc_backend_data_bridge"
 
+[features]
+# Onion page — a web hosting that serves the wasm build on an onion vhost:
+# the page check, the hosted-proxy opt-out and the onion sentence in feed
+# errors. Off by default: a native build compiles none of it.
+onion = ["digdigdig3/onion"]
+
 [dependencies]
 web-time = "1"
 # Chart types (Bar, Timeframe, DataProvider trait)
@@ -18,7 +24,7 @@ mlc-core = { version = "0.5.656", path = "../mlc-core", package = "mylittlechart
 dashmap = "6"
 
 # V5 connectors (async exchange API) — separate workspace, use path
-digdigdig3 = "=0.3.32"
+digdigdig3 = { version = "=0.3.33", path = "../../../digdigdig3/crates/digdigdig3" }
 
 # Station: warm-start, persistence, gap-heal, replay over the same connectors.
 # Phase 2 of the dig3+mli migration: live-data becomes a strict facade over
@@ -26,7 +32,7 @@ digdigdig3 = "=0.3.32"
 # only translates between station Events and the legacy LiveUpdate API the
 # rest of mlc still uses, plus the three channels station doesn't cover
 # (private streams, scroll-left pagination, exchange_info).
-digdigdig3-station = "=0.3.32"
+digdigdig3-station = { version = "=0.3.33", path = "../../../digdigdig3/crates/digdigdig3-station" }
 
 # Stream utilities for WebSocket event_stream() consumption
 futures-util = "0.3"

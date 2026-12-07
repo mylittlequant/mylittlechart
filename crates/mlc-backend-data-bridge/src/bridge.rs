@@ -782,6 +782,7 @@ pub struct DataBridge {
 /// `fetch_history` stores it as `StationError::Core`, whose Display is
 /// `core error: get_klines failed: <sentence>`. Equality against the bare
 /// sentence misses that. The chart paints the sentence alone.
+#[cfg(feature = "onion")]
 fn onion_sentence_if_present(text: &str) -> Option<&'static str> {
     let sentence = digdigdig3::core::onion::SENTENCE;
     if text.contains(sentence) {
@@ -1535,10 +1536,13 @@ impl DataBridge {
             );
             // Successes already streamed via the connector-events forwarder.
             for (eid, err) in report.failed {
+                #[cfg(feature = "onion")]
                 let message = match onion_sentence_if_present(&err) {
                     Some(sentence) => sentence.to_string(),
                     None => format!("warmup failed: {}", err),
                 };
+                #[cfg(not(feature = "onion"))]
+                let message = format!("warmup failed: {}", err);
                 let _ = tx.send(LiveUpdate::Error {
                     exchange_id: eid,
                     account_type: digdigdig3::AccountType::Spot,
@@ -1617,6 +1621,7 @@ impl DataBridge {
         // Onion entry stays on the visitor's own browser. The hosted proxy
         // is a demo bucket, one rate limit for every user, and Tor traffic
         // does not go through it.
+        #[cfg(feature = "onion")]
         if !crate::hosted_proxy_on_page(crate::page_is_onion()) {
             return;
         }
@@ -1694,6 +1699,7 @@ impl DataBridge {
     /// left the user's own browser.
     fn phase_a_fail_message(exchange_id: ExchangeId, err: &impl std::fmt::Display) -> String {
         let text = err.to_string();
+        #[cfg(feature = "onion")]
         if let Some(sentence) = onion_sentence_if_present(&text) {
             return sentence.to_string();
         }
@@ -1822,10 +1828,13 @@ impl DataBridge {
                         "[Bridge] connect_public FAILED {:?} fails={} backoff_until_t={}ms: {}",
                         exchange_id, fails, next_at, e
                     );
+                    #[cfg(feature = "onion")]
                     let message = match onion_sentence_if_present(&e.to_string()) {
                         Some(sentence) => sentence.to_string(),
                         None => format!("{e}"),
                     };
+                    #[cfg(not(feature = "onion"))]
+                    let message = format!("{e}");
                     let _ = tx.send(LiveUpdate::Error {
                         exchange_id,
                         account_type: digdigdig3::AccountType::Spot,
@@ -5504,12 +5513,14 @@ mod cors_proxy_tests {
     }
 
     #[test]
+    #[cfg(feature = "onion")]
     fn an_onion_page_does_not_use_the_hosted_proxy() {
         assert!(!crate::hosted_proxy_on_page(true));
         assert!(crate::hosted_proxy_on_page(false));
     }
 
     #[test]
+    #[cfg(feature = "onion")]
     fn an_onion_sentence_is_not_wrapped() {
         let wrapped = "core error: get_klines failed: Does not work on onion. Switch to clearnet.";
         assert_eq!(

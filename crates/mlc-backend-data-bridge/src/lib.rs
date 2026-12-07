@@ -133,7 +133,7 @@ pub fn set_archive_proxy_base(base: String) {
 }
 
 /// True when this wasm page was loaded from an onion vhost.
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(feature = "onion", target_arch = "wasm32"))]
 pub fn page_is_onion() -> bool {
     web_sys::window()
         .and_then(|w| w.location().hostname().ok())
@@ -141,12 +141,13 @@ pub fn page_is_onion() -> bool {
         .unwrap_or(false)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "onion", not(target_arch = "wasm32")))]
 pub fn page_is_onion() -> bool {
     false
 }
 
 /// `false` on an onion page: do not route venue REST through the hosted proxy.
+#[cfg(feature = "onion")]
 pub fn hosted_proxy_on_page(is_onion: bool) -> bool {
     !is_onion
 }
@@ -165,6 +166,7 @@ pub fn hosted_proxy_on_page(is_onion: bool) -> bool {
 /// An onion page returns `None`. The hosted proxy is one shared venue
 /// rate-limit bucket, and a Tor visitor does not send venue REST through it.
 pub fn archive_proxy_base() -> Option<String> {
+    #[cfg(feature = "onion")]
     if !hosted_proxy_on_page(page_is_onion()) {
         return None;
     }

@@ -27,6 +27,10 @@ production output lands in `mylittlechart/dist/` with two levels up:
 wasm-pack build crates/mlc-app-shell-web --target web --release --out-dir ../../dist/mlc-app-shell-web --features cloud
 ```
 
+A hosting that serves the page on an onion vhost adds the `onion` feature
+(`--features cloud,onion`): the first-paint seed, the feed-error sentence
+and the kline-socket display series. Without it none of that is compiled.
+
 Two traps, both hit for real (2026-08-30 and, per the landing handoff,
 2026-08-25):
 

@@ -1601,11 +1601,13 @@ impl ChartApp {
 /// returned no bars for {symbol} {interval}"` (`bridge.rs:2331`), which is
 /// checked AHEAD of the generic "klines unavailable" match below because it
 /// is a genuinely different class: the venue answered, it just had nothing.
+#[cfg(feature = "onion")]
 fn is_onion_sentence(msg: &str) -> bool {
     msg.contains(digdigdig3::core::onion::SENTENCE)
 }
 
 fn classify_label(msg: &str) -> Option<&'static str> {
+    #[cfg(feature = "onion")]
     if is_onion_sentence(msg) {
         return None;
     }
@@ -1723,6 +1725,7 @@ fn classify_label(msg: &str) -> Option<&'static str> {
 /// keep it."). Falls back to a word-boundary clip of the raw message when
 /// [`classify_label`] doesn't recognize the shape.
 pub(crate) fn classify_watchlist_feed_error(msg: &str) -> String {
+    #[cfg(feature = "onion")]
     if is_onion_sentence(msg) {
         return digdigdig3::core::onion::SENTENCE.to_string();
     }
@@ -1748,6 +1751,7 @@ pub(crate) fn classify_watchlist_feed_error(msg: &str) -> String {
 /// actual measured width belongs at the draw site where that width is
 /// known (`mlc-app-layout::layout::render_chart::wrap_and_ellipsize`).
 pub(crate) fn classify_chart_feed_error(msg: &str) -> String {
+    #[cfg(feature = "onion")]
     if is_onion_sentence(msg) {
         return digdigdig3::core::onion::SENTENCE.to_string();
     }
