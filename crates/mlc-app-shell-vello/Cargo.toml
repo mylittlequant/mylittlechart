@@ -18,7 +18,7 @@ mlc-app = { version = "0.1.0", path = "../mlc-app", package = "mylittlechart-app
 mlc-app-sidebar-content = { version = "0.1.0", path = "../mlc-app-sidebar-content", package = "mylittlechart-app-sidebar-content" }
 mlc-alert-delivery = { version = "0.5.656", path = "../mlc-alert-delivery", package = "mylittlechart-alert-delivery" }
 mlc-backend-data-bridge = { version = "0.5.656", path = "../mlc-backend-data-bridge", package = "mylittlechart-backend-data-bridge" }
-mlc-app-render-context-vello = { version = "0.5.656", path = "../mlc-app-render-context-vello", package = "mylittlechart-app-render-context-vello" }
+mlc-app-render-context = { version = "0.5.656", path = "../mlc-app-render-context", package = "mylittlechart-app-render-context" }
 mlc-core = { version = "0.5.656", path = "../mlc-core", package = "mylittlechart-core" }
 mlc-app-input-shell = { version = "0.5.656", path = "../mlc-app-input-shell", package = "mylittlechart-app-input-shell" }
 mlc-vault = { version = "0.5.656", path = "../mlc-vault", package = "mylittlechart-vault" }
@@ -40,6 +40,15 @@ zeroize = "1"
 rusqlite = { version = "0.40", features = ["bundled-sqlcipher"] }
 hex.workspace = true
 uzor = { version = "=1.5.57", path = "../../../uzor/uzor" }
+# The native window renders through the uzor render hub, URX family. `urx`
+# brings the URX GPU backends; `tiny-skia` lets `UrxCpu` fall back to the
+# software presenter on a machine with no GPU device. Every backend of the
+# vello family stays out of this binary.
+uzor-render-hub = { version = "=1.5.57", path = "../../../uzor/uzor-render-hub", default-features = false, features = ["urx", "tiny-skia"] }
+# `SendSyncHandlePair`: the winit window handle the hub's surface factory takes.
+uzor-window-desktop = { version = "=1.5.57", path = "../../../uzor/uzor-window-desktop" }
+# Types only: the hub's GPU surface is a vello `RenderSurface` on a vello
+# device pool (`vello::wgpu`), and the screenshot readback borrows both.
 vello = "0.9"
 winit = "0.30"
 pollster = "0.4"
@@ -58,13 +67,6 @@ mlc-app-agent-api = { version = "0.5.656", path = "../mlc-app-agent-api", packag
 mlc-backend-indicator-engine = { version = "0.1.0", path = "../mlc-backend-indicator-engine", package = "mylittlechart-backend-indicator-engine" }
 mlc-backend = { version = "0.5.656", path = "../mlc-backend", package = "mylittlechart-backend" }
 sysinfo = "0.34"
-mlc-app-render-context-instanced = { version = "0.1.0", path = "../mlc-app-render-context-instanced", package = "mylittlechart-app-render-context-instanced" }
-uzor-render-wgpu-instanced = { version = "=1.5.57", path = "../../../uzor/uzor-render-wgpu-instanced" }
-mlc-app-render-context-vello-cpu = { version = "0.1.0", path = "../mlc-app-render-context-vello-cpu", package = "mylittlechart-app-render-context-vello-cpu" }
-mlc-app-render-context-vello-hybrid = { version = "0.1.0", path = "../mlc-app-render-context-vello-hybrid", package = "mylittlechart-app-render-context-vello-hybrid" }
-uzor-render-vello-hybrid = { version = "=1.5.57", path = "../../../uzor/uzor-render-vello-hybrid" }
-vello_hybrid = { version = "0.0.9", features = ["wgpu"] }
-mlc-app-render-context-tiny-skia = { version = "0.5.656", path = "../mlc-app-render-context-tiny-skia", package = "mylittlechart-app-render-context-tiny-skia" }
 keyring = "3"
 base64.workspace = true
 

@@ -1,17 +1,16 @@
 [package]
-name = "mylittlechart-app-render-context-tiny-skia"
+name = "mylittlechart-app-render-context"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "TinySkiaChartRenderContext, a chart-aware wrapper over tiny-skia."
+description = "ChartCtx, a chart-aware wrapper over any borrowed uzor render context (the render hub's window context)."
 
 [lib]
-name = "mlc_app_render_context_tiny_skia"
+name = "mlc_app_render_context"
 
 [dependencies]
 uzor = { version = "=1.5.57", path = "../../../uzor/uzor" }
-uzor-render-tiny-skia = { version = "=1.5.57", path = "../../../uzor/uzor-render-tiny-skia" }
 mlc-core = { version = "0.5.656", path = "../mlc-core", package = "mylittlechart-core" }
 
 [lints]

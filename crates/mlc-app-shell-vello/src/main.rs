@@ -1,9 +1,14 @@
-//! chart-app-vello — minimal winit + vello runner for chart-app
+//! chart-app-vello — the winit runner for chart-app
 //!
 //! Supports multiple windows sharing a single DataBridge (tokio runtime +
 //! connector pool).  Each window has its own ChartApp with independent
 //! tabs/presets but receives live updates via broadcast channels.
 //! Creates windows on demand; closing the last window exits the process.
+//!
+//! Every window paints through the uzor render hub (URX family): one
+//! `WindowRenderState` per window, painted and submitted on the frame
+//! thread — no GPU thread, no double-buffered scenes, no cached sub-scenes.
+//! The frame is built whole each time a window redraws.
 //!
 //! No console window on a release Windows launch — logs go through
 //! `mlc_shell_diagnostics`'s tracing file sink instead of a console the user
@@ -28,27 +33,15 @@ mod window;
 use platform::win32::{win32_border, win32_capture};
 
 use std::collections::HashMap;
-use std::num::NonZeroUsize;
 use std::sync::Arc;
 use tracing::{debug, error, info, warn};
 use web_time::SystemTime;
 use web_time::UNIX_EPOCH;
 
-// ── Pipelined GPU rendering ──────────────────────────────────────────────────
-//
-// The render thread owns no GPU resources itself.  Instead it receives a list
-// of raw `PerWindowState` pointers (as `usize`) from the main thread and calls
-// `submit_window_gpu` on each.  The main thread builds the next frame's scene
-// into `pw.scene` while the GPU thread renders the previous frame's scene from
-// `pw.gpu_scene`.  A swap (`std::mem::swap(&mut pw.scene, &mut pw.gpu_scene)`)
-// happens just before each GPU submit, so the two threads never touch the same
-// `Scene` simultaneously.
-
-use render::gpu_thread::{GpuCommand, GpuDone};
-
-use vello::util::{RenderContext, RenderSurface};
-use vello::wgpu::{self, PresentMode};
-use vello::{AaSupport, Renderer, RendererOptions, Scene};
+use uzor_render_hub::{
+    RenderBackend as HubBackend, RenderFamily, RenderHub, SurfaceSize, WindowRenderState,
+};
+use vello::wgpu::PresentMode;
 use winit::{
     application::ApplicationHandler,
     event::WindowEvent,
@@ -100,52 +93,142 @@ fn load_window_icon() -> Option<Icon> {
     Icon::from_rgba(rgba, info.width, info.height).ok()
 }
 
-/// Per-window state: GPU resources, chart instance, and input state.
+/// The render hub for the backend the device settings carry.
+///
+/// A CPU choice is fixed as it stands. Everything else probes the machine,
+/// exactly as a first launch does: on a GPU the hub picks `UrxWgpu` itself,
+/// without one it picks `UrxCpu`, which presents in software instead of
+/// failing. The vello names are what an older build wrote — a GPU one keeps
+/// its GPU meaning, a CPU one its CPU meaning — and the browser-only name is
+/// no native choice at all, so it probes again.
+fn render_hub_for(saved: Option<mlc_core::user_profile::device_settings::RenderBackend>) -> RenderHub {
+    use mlc_core::user_profile::device_settings::RenderBackend as Saved;
+    match saved {
+        Some(Saved::UrxCpu | Saved::VelloCpu | Saved::TinySkia) => RenderHub::fixed(HubBackend::UrxCpu),
+        Some(Saved::UrxWgpu | Saved::VelloGpu | Saved::InstancedWgpu | Saved::VelloHybrid | Saved::Canvas2d)
+        | None => RenderHub::autodetect(RenderFamily::Urx),
+    }
+}
+
+/// The hub's backend under the name the Performance panel shows.
+fn panel_backend(hub_backend: HubBackend) -> mlc_app_sidebar_content::state::RenderBackend {
+    match hub_backend {
+        HubBackend::UrxCpu => mlc_app_sidebar_content::state::RenderBackend::UrxCpu,
+        _ => mlc_app_sidebar_content::state::RenderBackend::UrxWgpu,
+    }
+}
+
+/// The panel's backend as `device_settings.json` stores it. The picker offers
+/// the URX pair only; a vello name never reaches it.
+fn saved_backend(panel: mlc_app_sidebar_content::state::RenderBackend) -> mlc_core::user_profile::device_settings::RenderBackend {
+    use mlc_app_sidebar_content::state::RenderBackend;
+    match panel {
+        RenderBackend::UrxCpu => mlc_core::user_profile::device_settings::RenderBackend::UrxCpu,
+        _ => mlc_core::user_profile::device_settings::RenderBackend::UrxWgpu,
+    }
+}
+
+/// The adapter a wgpu `request_adapter` picks on this machine — the same
+/// probe the hub's autodetect makes — for the Performance panel's GPU rows
+/// and telemetry. `None` without an adapter.
+fn probe_adapter_info() -> Option<vello::wgpu::AdapterInfo> {
+    let instance = vello::wgpu::Instance::new(vello::wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = pollster::block_on(instance.request_adapter(&vello::wgpu::RequestAdapterOptions {
+        power_preference: vello::wgpu::PowerPreference::HighPerformance,
+        compatible_surface: None,
+        force_fallback_adapter: false,
+    }))
+    .ok()?;
+    Some(adapter.get_info())
+}
+
+/// The winit window as the handle the hub's surface factory takes. The pair
+/// carries a live `Arc<Window>`: the hub's software fallback presents through
+/// it, and the window outlives every surface made from these handles.
+fn raw_handle_for(window: &Arc<Window>) -> Option<uzor::layout::window::RawHandle> {
+    use uzor_window_desktop::winit_provider::SendSyncHandlePair;
+    use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+
+    let window_handle = window.window_handle().ok()?.as_raw();
+    let display_handle = window.display_handle().ok()?.as_raw();
+    Some(uzor::layout::window::RawHandle::RawWindowHandle(Box::new(SendSyncHandlePair(
+        window_handle,
+        display_handle,
+        Some(window.clone()),
+    ))))
+}
+
+/// Build a window's render state from the hub for its active backend: the
+/// swapchain and the paint context. Each window gets a state of its own, as
+/// the hub's own host does it.
+fn create_render_state(
+    hub: &RenderHub,
+    window: &Arc<Window>,
+    width: u32,
+    height: u32,
+) -> Result<WindowRenderState, uzor_render_hub::SurfaceError> {
+    let backend = hub.active();
+    let handle = raw_handle_for(window).ok_or(uzor_render_hub::SurfaceError::HandleUnavailable)?;
+    let factory = hub
+        .factory_for(backend)
+        .ok_or(uzor_render_hub::SurfaceError::UnsupportedBackend(backend))?;
+    let mut render = factory.create_render_state(
+        &handle,
+        backend,
+        SurfaceSize { width: width.max(1), height: height.max(1) },
+    )?;
+
+    // The hub brings its swapchain up in `Fifo`, presented at the display's
+    // rate. MLC paces its own frames by `fps_limit` and presents without
+    // waiting for the display, as it always has. The present mode lives in
+    // the surface config, so the hub's resize keeps it.
+    if let Some((device, _, surface)) = render.gpu_handles_mut() {
+        if surface.config.present_mode != PresentMode::AutoNoVsync {
+            surface.config.present_mode = PresentMode::AutoNoVsync;
+            surface.surface.configure(device, &surface.config);
+        }
+    }
+    Ok(render)
+}
+
+/// Give a window back its render state when it has none: a window that could
+/// not get a surface at creation, or one whose backend just changed. Tries
+/// again on every call; an error is logged once per distinct message, not
+/// once per frame. `true` once the window can paint.
+fn ensure_render_state(hub: &RenderHub, pw: &mut PerWindowState) -> bool {
+    if pw.render.is_some() {
+        return true;
+    }
+    let size = pw.window.inner_size();
+    match create_render_state(hub, &pw.window, size.width, size.height) {
+        Ok(render) => {
+            pw.render = Some(render);
+            pw.render_init_error = None;
+            true
+        }
+        Err(e) => {
+            let message = e.to_string();
+            if pw.render_init_error.as_deref() != Some(message.as_str()) {
+                error!("[App] render state: {message}");
+                pw.render_init_error = Some(message);
+            }
+            false
+        }
+    }
+}
+
+/// Per-window state: render hub state, chart instance, and input state.
 struct PerWindowState {
-    // GPU rendering
+    /// The window's render state from the uzor render hub: its swapchain and
+    /// the paint context of the active backend.  Declared before `window` so
+    /// the swapchain drops first.  `None` until it is built, and while a
+    /// backend change rebuilds it; the frame loop retries each frame.
+    render: Option<WindowRenderState>,
+    /// The last error that kept `render` from being built, so a window that
+    /// cannot get a surface logs once and not on every frame.  Cleared on
+    /// success.
+    render_init_error: Option<String>,
     window: Arc<Window>,
-    surface: RenderSurface<'static>,
-    renderer: Renderer,
-    /// The scene being built on the main thread for the *next* GPU frame.
-    scene: Scene,
-    /// The scene currently being rendered (or ready to render) by the GPU thread.
-    ///
-    /// Before signalling the GPU thread, the main thread swaps `scene` and
-    /// `gpu_scene` so the GPU thread renders the completed scene while the
-    /// main thread begins building the next frame without blocking.
-    gpu_scene: Scene,
-    /// Cached toolbar sub-scene — only rebuilt when `toolbar_dirty` is set.
-    /// On rebuild the scene is composited into `scene` via `Scene::append`.
-    toolbar_scene: Scene,
-    /// True when the toolbar needs to be redrawn into `toolbar_scene`.
-    /// Set on hover/click/resize/tab-switch; cleared after rebuild.
-    toolbar_dirty: bool,
-    /// Cached sidebar sub-scene — only rebuilt when `sidebar_dirty_scene` is set.
-    /// On rebuild the scene is composited into `scene` via `Scene::append`.
-    sidebar_scene: Scene,
-    /// True when the sidebar needs to be redrawn into `sidebar_scene`.
-    /// Set when sidebar data changes, mouse enters sidebar area, resize, or
-    /// theme changes.  Cleared after rebuild.  Distinct from
-    /// `chart.sidebar_data_dirty` which guards data population; this flag
-    /// guards the vector-graphics rebuild.
-    sidebar_dirty_scene: bool,
-    /// Cached scene for the chart content area (panels, crosshair, drawings).
-    /// Rebuilt only when `chart_dirty` is true; otherwise appended as-is.
-    /// This avoids the full chart render on every frame when data/input has
-    /// not changed — only 2-5 ticks/sec arrive, so 99%+ of frames are no-ops.
-    chart_scene: vello::Scene,
-    /// True when the chart content needs to be redrawn into `chart_scene`.
-    /// Starts true; set on resize, mouse events in chart area, scroll, key
-    /// press, tick/data updates, and timer events.  Cleared after rebuild.
-    chart_dirty: bool,
-    /// Cached overlay sub-scene — crosshair, axis cursor labels, tooltip,
-    /// drawing preview.  Rebuilt when `overlay_dirty` (every mouse move) —
-    /// cheap, a few lines + labels — WITHOUT rebuilding the heavy static
-    /// `chart_scene`.
-    overlay_scene: vello::Scene,
-    /// Rebuilt-overlay request.  Set by CursorMoved (hover) instead of
-    /// chart_dirty so moving the cursor never rebuilds candles/indicators.
-    overlay_dirty: bool,
     // ChartApp — per-window tabs/presets, shared DataBridge via broadcast
     chart: mlc_app::ChartApp,
     // Input state
@@ -155,48 +238,29 @@ struct PerWindowState {
     last_drag_pos: Option<(f64, f64)>,
     last_click: Option<(web_time::Instant, f64, f64)>,
     screenshot_pending: bool,
-    /// Set when `ChartApp::drain_pending_screenshot()` fires, consumed by the
-    /// very next `build_window_scene` call (screenshot-is-chart-only arc,
-    /// 2026-09-05).
-    ///
-    /// The GPU renderer is pipelined one frame behind scene build (see
-    /// `render/gpu_submit.rs`'s doc comment on `submit_window_gpu_from_gpu_
-    /// scene`): the scene the GPU thread renders+captures this tick was
-    /// BUILT last tick, before the click that requested the screenshot was
-    /// even processed. Setting `screenshot_pending` (below) immediately
-    /// would make the capture read a stale, already-swapped-in scene that
-    /// was never built with overlays suppressed. Arming instead defers the
-    /// capture by exactly one tick: `build_window_scene` sees `screenshot_
-    /// armed`, calls `ChartApp::set_capturing_screenshot(true)` for that one
-    /// build pass (suppressing overlay/modal/tooltip painters), then sets
-    /// `screenshot_pending = true` so the freshly-built, overlay-free scene
-    /// is the one the GPU thread swaps in and captures next tick.
-    screenshot_armed: bool,
     /// Last-seen value of `toolbar_state.screenshot_active()`, compared each
-    /// tick against the current value so the toolbar strip is marked dirty
-    /// exactly once when the camera button's ~1s active phase flips off
-    /// (owner ruling 2026-09-05). The toolbar strip is cached behind
-    /// `toolbar_dirty`, so without this the strip would keep painting the
-    /// active state after the phase actually expired, with no click or
-    /// other dirty-triggering event to force a rebuild.
+    /// tick against the current value so a frame is asked for exactly once
+    /// when the camera button's ~1s active phase flips off (owner ruling
+    /// 2026-09-05). Native only repaints on events, so without this the
+    /// strip would keep showing the active state after the phase actually
+    /// expired, with no click or other event to ask for a frame.
     screenshot_active_prev: bool,
     /// Last-seen value of `chart.unread_count() > 0`, compared each tick so
-    /// the toolbar strip is marked dirty exactly once when the system-event
-    /// log's unread badge flips (owner scope §8, 2026-09-05) — same cached-
-    /// strip problem as `screenshot_active_prev` above: nothing else drives
-    /// `toolbar_dirty` when an event arrives from a background path with no
-    /// accompanying click.
+    /// a frame is asked for exactly once when the system-event log's unread
+    /// badge flips (owner scope §8, 2026-09-05) — same problem as
+    /// `screenshot_active_prev` above: nothing else asks for a frame when an
+    /// event arrives from a background path with no accompanying click.
     unread_events_prev: bool,
     /// Pending agent screenshot requests — each entry is `(chart_id, response_tx)`.
     ///
-    /// Accumulated by [`drain_agent_commands`] and processed at the end of
-    /// each render pass, after the GPU frame has been submitted.
+    /// Accumulated by [`drain_agent_commands`] and answered in the frame's
+    /// capture pass, right after the frame is submitted.
     pending_agent_screenshots: Vec<(u64, tokio::sync::oneshot::Sender<Result<mlc_backend_shell_http::state::ScreenshotData, String>>)>,
     /// A `ScreenshotDestination::ShareLink` capture's PNG bytes plus the
-    /// title to upload it under, set by `gpu_submit`'s capture branch (which
-    /// has no `UpdaterHandle` — it runs on the GPU render thread/from a
-    /// per-window borrow, not `App`). Drained once per frame in `about_to_
-    /// wait`, which is where `self.updater_handle` is reachable.
+    /// title to upload it under, set by the frame's capture pass (which has
+    /// no `UpdaterHandle` — a per-window borrow, not `App`). Drained once per
+    /// frame in `about_to_wait`, which is where `self.updater_handle` is
+    /// reachable.
     pending_share_screenshot: Option<(String, Vec<u8>)>,
     modifiers: winit::keyboard::ModifiersState,
     drawing_capture: bool,
@@ -227,11 +291,6 @@ struct PerWindowState {
     restart_requested: bool,
     /// Set when context menu "Delete Window" is selected; drained in about_to_wait.
     delete_window_requested: bool,
-    /// Last sidebar row index the cursor was hovering over.
-    ///
-    /// Used to suppress `sidebar_dirty_scene` when the cursor moves within
-    /// the same row — hover highlight only changes at row boundaries (36 px).
-    last_sidebar_hover_row: Option<usize>,
     /// When this window was created. Used to gate first visibility: we keep a
     /// freshly-promoted (post-login) window hidden until its chart has bars to
     /// draw, so the user never sees an empty chart flash for ~2s while data
@@ -242,36 +301,11 @@ struct PerWindowState {
     /// or first-run wizard is pending).  Skeleton windows suppress tab/toolbar
     /// rendering and chart content — only chrome window controls are drawn.
     skeleton: bool,
-    /// Active render backend for this window — synced from `App.render_backend`
-    /// each frame before the parallel scene-build phase.
-    render_backend: mlc_app_sidebar_content::state::RenderBackend,
-    /// Instanced renderer for the wGPU backend (created lazily).
-    instanced_renderer: Option<uzor_render_wgpu_instanced::InstancedRenderer>,
-    /// Unified draw command list from the last chart render (instanced backend).
-    /// Preserves painter's z-order — later entries draw on top of earlier ones.
-    instanced_commands: Vec<uzor_render_wgpu_instanced::DrawCmd>,
-    /// GPU-side copy of draw commands (double-buffered like scene/gpu_scene).
-    /// The GPU thread consumes this while the main thread fills `instanced_commands`.
-    gpu_instanced_commands: Vec<uzor_render_wgpu_instanced::DrawCmd>,
-    /// CPU-rendered chart pixels (RGBA8, stored from build phase for GPU upload).
-    cpu_chart_pixels: Vec<u8>,
-    /// Dimensions of the CPU-rendered chart image.
-    cpu_chart_dims: (u32, u32),
-    /// GPU-side copies for the GPU thread (double-buffered like gpu_scene).
-    gpu_cpu_chart_pixels: Vec<u8>,
-    gpu_cpu_chart_dims: (u32, u32),
-    /// VelloHybrid renderer (created lazily on first use).
-    hybrid_renderer: Option<vello_hybrid::Renderer>,
-    /// VelloHybrid render context built during chart render phase.
-    hybrid_ctx: Option<uzor_render_vello_hybrid::VelloHybridRenderContext>,
-    /// GPU-side double-buffered copy for the GPU thread.
-    gpu_hybrid_ctx: Option<uzor_render_vello_hybrid::VelloHybridRenderContext>,
     /// Whether `window.set_visible(true)` has been called yet.
     ///
     /// Windows are created with `with_visible(false)` to avoid the white-flash
-    /// that appears before the first GPU frame is rendered.  After the first
-    /// `GpuDone` is received (confirming the frame was presented), the window
-    /// is made visible.
+    /// that appears before the first frame is rendered.  Once the first frame
+    /// is submitted, the window is made visible.
     visible_set: bool,
     /// Reference instant used to compute monotonic milliseconds for chrome tooltip timing.
     chrome_tooltip_start: web_time::Instant,
@@ -283,7 +317,7 @@ struct PerWindowState {
     was_minimized: bool,
     /// Set when the off-thread promote worker is building this window's live
     /// ChartApp. Drives the animated spinner in the skeleton frame. Cleared
-    /// in scene_builder on the first frame that actually composites live chart
+    /// by the frame's paint on the first frame that actually paints live chart
     /// content (NOT in finish_promote) — otherwise the spinner vanished a
     /// frame before the chart was built, leaving a blank panel during the
     /// first live tick's event-backlog drain.
@@ -298,8 +332,6 @@ struct PerWindowState {
     /// Portable input state (mirror of the scattered fields above).
     /// Written by process_event; read back into PerWindowState fields in event_handler.
     shell_input:   mlc_app_input_shell::InputState,
-    /// Dirty flags for this event-loop iteration (synced back to pw fields).
-    shell_dirty:   mlc_app_input_shell::DirtyFlags,
     /// Per-event-loop-iteration output from process_event (synced back to pw fields).
     dispatch_out:  mlc_app_input_shell::DispatchOut,
 }
@@ -406,9 +438,12 @@ enum DmChain {
 /// guaranteeing a write happens shortly after the last edit.
 const TEMPLATES_WRITE_DEBOUNCE_MS: u128 = 2_000;
 
-/// Application state — owns all per-window state and the shared render context.
+/// Application state — owns all per-window state and the render hub.
 struct App<'s> {
-    render_cx: RenderContext,
+    /// The uzor render hub: which URX backend paints the windows and the
+    /// perf settings that go with it.  One per app; each window takes its
+    /// `WindowRenderState` from the hub's surface factory.
+    render_hub: RenderHub,
     windows: HashMap<WindowId, PerWindowState>,
     /// Queue of window spawn requests, drained in about_to_wait.
     pending_spawns: Vec<SpawnRequest>,
@@ -674,10 +709,9 @@ struct App<'s> {
     msaa_samples: u8,
     /// Whether frame timing logs are printed to stderr (toggled from Performance panel).
     perf_log_enabled: bool,
-    /// Current selected render backend.
+    /// Current selected render backend — the hub's backend under the name
+    /// the Performance panel shows.
     render_backend: mlc_app_sidebar_content::state::RenderBackend,
-    /// True if no backend was explicitly saved — triggers auto-detection on first GPU info.
-    backend_auto_detect: bool,
     /// Latest CPU/RAM snapshot produced by the background sampler thread.
     ///
     /// The background thread owns its own `sysinfo::System`, refreshes it once
@@ -699,26 +733,20 @@ struct App<'s> {
     /// Refreshed once per second in the indicator-snapshot timer block to avoid
     /// calling `collect_metrics()` (which locks and allocates) every frame.
     cached_connector_count: usize,
-    /// Scene-build wall-clock time (µs) from the previous frame, written after
-    /// the parallel scene-build phase and read in the next frame's populate block.
+    /// Paint wall-clock time (µs) of the last frame, written after the frame
+    /// is painted and read in the next frame's populate block.
     cached_scene_us: u64,
-    /// GPU render time (µs) from the previous frame, written after GpuDone is
-    /// received and read in the next frame's populate block.
+    /// Render + present time (µs) the hub reported for the last frame, read
+    /// in the next frame's populate block.
     cached_gpu_us: u64,
     /// Total wall-clock time (µs) spent inside the last about_to_wait call.
     /// Distinct from dt (interval between frames): this is the actual work time.
     /// Small about_to_wait_us + large dt → loop was idle/WaitUntil, not overloaded.
     /// Large about_to_wait_us → genuinely heavy frame.
     cached_about_to_wait_us: u64,
-    /// Time (µs) the main thread blocked in Step 1 waiting for the previous
-    /// frame's GpuDone. This is an otherwise-invisible stall: it appears in
-    /// neither cached_scene_us (CPU build) nor cached_gpu_us (GPU submit). A
-    /// large value means the GPU thread is the bottleneck (CPU build finished
-    /// first and is now starving on the pipeline).
-    cached_gpu_wait_us: u64,
-    /// µs in vello render_to_texture (compute encode + submit) — GPU half 1.
+    /// µs the hub spent rasterising the frame into its target — GPU half 1.
     cached_render_tex_us: u64,
-    /// µs in get_current_texture + blit + present — GPU half 2 (swapchain).
+    /// µs the hub spent presenting (swapchain) — GPU half 2.
     cached_present_us: u64,
     /// Startup-freeze diagnostics: the `Instant` at which the previous
     /// about_to_wait pass finished its real work (after the FPS-cap guard). Used
@@ -735,17 +763,6 @@ struct App<'s> {
     /// a whole batch at once stalls the main thread right after the chart
     /// appears). Filled when `promote_end_ms` is consumed.
     pending_warm_targets: Vec<(String, String, mlc_core::state::Timeframe, String)>,
-
-    // ── Pipelined GPU render thread ───────────────────────────────────────
-    /// Sender side of the command channel to the GPU render thread.
-    /// `None` before the first window is created (thread spawned lazily).
-    gpu_cmd_tx: Option<std::sync::mpsc::SyncSender<GpuCommand>>,
-    /// Receiver side of the result channel from the GPU render thread.
-    gpu_done_rx: Option<std::sync::mpsc::Receiver<GpuDone>>,
-    /// Handle to the GPU render thread (kept to join on shutdown).
-    gpu_thread: Option<std::thread::JoinHandle<()>>,
-    /// `true` while the GPU render thread is busy with the previous frame.
-    gpu_frame_pending: bool,
 
     /// Proxy for sending `UserEvent` messages from background threads to the
     /// winit event loop. Set once in `App::new` or lazily before first use.
@@ -1302,8 +1319,7 @@ fn alert_secrets_snapshot(store: &mlc_vault::SecretStore) -> Option<mlc_alert_de
     serde_json::from_slice(&bytes).ok()
 }
 
-use render::scene_builder::build_window_scene;
-use render::gpu_submit::submit_window_gpu_from_gpu_scene;
+use render::paint::present_window;
 impl App<'_> {
     fn new(
         bridge: std::sync::Arc<mlc_backend_data_bridge::DataBridge>,
@@ -1593,6 +1609,33 @@ impl App<'_> {
         // Load device settings once for App struct initialisation.
         let ds_init = mlc_core::user_profile::DeviceSettings::load();
 
+        // The render hub for the saved backend. A first launch (no saved
+        // backend, or the browser-only name) takes the hub's own pick and
+        // perf defaults, and saves both so the next launch finds a choice.
+        let render_hub = render_hub_for(ds_init.render_backend);
+        let render_backend = panel_backend(render_hub.active());
+        let (fps_limit, msaa_samples) = if matches!(
+            ds_init.render_backend,
+            None | Some(mlc_core::user_profile::device_settings::RenderBackend::Canvas2d)
+        ) {
+            let perf = uzor_render_hub::default_perf(render_hub.active());
+            let mut ds = ds_init.clone();
+            ds.render_backend = Some(saved_backend(render_backend));
+            ds.fps_limit = perf.fps_limit;
+            ds.msaa_samples = perf.msaa_samples;
+            ds.save();
+            (perf.fps_limit, perf.msaa_samples)
+        } else {
+            (ds_init.fps_limit, ds_init.msaa_samples)
+        };
+
+        // GPU name and driver for the Performance panel and telemetry.
+        let (gpu_name, gpu_driver) = probe_adapter_info()
+            .map(|info| (info.name, info.driver_info))
+            .unwrap_or_default();
+        info!("[App] render backend {:?} on GPU: {} ({})", render_hub.active(), gpu_name, gpu_driver);
+        telemetry.set_gpu_name(&gpu_name);
+
         // ── Background sysinfo sampler ────────────────────────────────────────
         // sysinfo refresh_* calls cost 15-25 ms on Windows. We move them off the
         // main/render thread into a dedicated 1 s sampler that writes into a shared
@@ -1643,7 +1686,7 @@ impl App<'_> {
         let (news_feed_tx, news_feed_rx) = std::sync::mpsc::channel();
 
         Self {
-            render_cx: RenderContext::new(),
+            render_hub,
             windows: HashMap::new(),
             pending_spawns: Vec::new(),
             close_all_requested: false,
@@ -1702,42 +1745,25 @@ impl App<'_> {
             dt_min_ms: f64::INFINITY,
             dt_max_ms: 0.0,
             dt_samples: 0,
-            fps_limit: ds_init.fps_limit,
-            msaa_samples: ds_init.msaa_samples,
+            fps_limit,
+            msaa_samples,
             perf_log_enabled: std::env::var("MLC_PERF_LOG").is_ok(),
-            render_backend: {
-                use mlc_app_sidebar_content::state::RenderBackend;
-                // Only VelloGpu and VelloCpu are exposed in the OSS build.
-                // Other persisted variants fall back to VelloCpu so legacy
-                // device_settings.json files keep loading without errors.
-                match ds_init.render_backend {
-                    Some(mlc_core::user_profile::device_settings::RenderBackend::VelloGpu) => RenderBackend::VelloGpu,
-                    Some(mlc_core::user_profile::device_settings::RenderBackend::VelloCpu) => RenderBackend::VelloCpu,
-                    Some(_) => RenderBackend::VelloCpu,
-                    None => RenderBackend::VelloGpu, // will be overridden by auto-detect
-                }
-            },
-            backend_auto_detect: ds_init.render_backend.is_none(),
+            render_backend,
             perf_sys_sample: perf_sys_sample_arc,
             _perf_sys_thread: perf_sys_thread,
-            gpu_name: String::new(),
-            gpu_driver: String::new(),
+            gpu_name,
+            gpu_driver,
             frame_count: 0,
             last_timing_report: web_time::Instant::now(),
             cached_connector_count: 0,
             cached_scene_us: 0,
             cached_gpu_us: 0,
             cached_about_to_wait_us: 0,
-            cached_gpu_wait_us: 0,
             cached_render_tex_us: 0,
             cached_present_us: 0,
             last_atw_end: None,
             promote_end_ms: None,
             pending_warm_targets: Vec::new(),
-            gpu_cmd_tx: None,
-            gpu_done_rx: None,
-            gpu_thread: None,
-            gpu_frame_pending: false,
             promote_proxy: None,
             promote_pending: false,
             is_first_run,
@@ -1860,95 +1886,19 @@ impl App<'_> {
 
         let size = window.inner_size();
         // Telemetry's screen_width/screen_height: seeded here at creation,
-        // kept current by the same Resized handler that already drives GPU
-        // resize (see `window/event_handler.rs`) — no separate event path.
+        // kept current by the same Resized handler that already drives the
+        // surface resize (see `window/event_handler.rs`) — no separate event path.
         self.telemetry.set_screen_size(size.width, size.height);
 
-        let mut surface = pollster::block_on(self.render_cx.create_surface(
-            window.clone(),
-            size.width,
-            size.height,
-            PresentMode::AutoNoVsync,
-        ))
-        .expect("Failed to create render surface");
-
-        let dev_id = surface.dev_id;
-        let device = &self.render_cx.devices[dev_id].device;
-
-        // Populate GPU info unconditionally — adapter is available right after create_surface()
-        {
-            let info = self.render_cx.devices[dev_id].adapter().get_info();
-            self.gpu_name = info.name.clone();
-            self.gpu_driver = info.driver_info.clone();
-            self.telemetry.set_gpu_name(&self.gpu_name);
-            info!("[App] GPU: {} ({})", self.gpu_name, self.gpu_driver);
-
-            // Auto-detect backend based on GPU capabilities (first launch only)
-            if self.backend_auto_detect {
-                use mlc_app_sidebar_content::state::RenderBackend;
-                let recommended = match info.device_type {
-                    wgpu::DeviceType::DiscreteGpu => RenderBackend::VelloGpu,
-                    wgpu::DeviceType::IntegratedGpu => RenderBackend::VelloGpu,
-                    wgpu::DeviceType::VirtualGpu => RenderBackend::VelloCpu,
-                    wgpu::DeviceType::Cpu => RenderBackend::VelloCpu,
-                    _ => RenderBackend::VelloGpu,
-                };
-                if self.render_backend != recommended {
-                    self.render_backend = recommended;
-                }
-                info!("[App] Auto-detected backend → {:?} (device_type={:?})", recommended, info.device_type);
-
-                // Set backend-specific performance defaults.
-                let (fps, msaa) = match recommended {
-                    RenderBackend::VelloGpu      => (120u32, 8u8),
-                    RenderBackend::VelloCpu      => (30,     0),
-                    RenderBackend::InstancedWgpu => (90,     8),
-                    RenderBackend::VelloHybrid   => (90,     8),
-                    // TinySkia retained as a variant for serde back-compat
-                    // but never selected here; treat as VelloCpu defaults.
-                    RenderBackend::TinySkia      => (30,     0),
-                    // Canvas2d is wasm-only, unreachable on native auto-detect.
-                    RenderBackend::Canvas2d      => unreachable!("Canvas2d is wasm-only"),
-                };
-
-                // Save auto-detected choice and perf defaults so next launch skips auto-detect.
-                {
-                    let mut ds = mlc_core::user_profile::DeviceSettings::load();
-                    ds.render_backend = Some(match recommended {
-                        RenderBackend::VelloGpu => mlc_core::user_profile::device_settings::RenderBackend::VelloGpu,
-                        RenderBackend::InstancedWgpu => mlc_core::user_profile::device_settings::RenderBackend::InstancedWgpu,
-                        RenderBackend::VelloCpu => mlc_core::user_profile::device_settings::RenderBackend::VelloCpu,
-                        RenderBackend::VelloHybrid => mlc_core::user_profile::device_settings::RenderBackend::VelloHybrid,
-                        RenderBackend::TinySkia => mlc_core::user_profile::device_settings::RenderBackend::TinySkia,
-                        RenderBackend::Canvas2d => unreachable!("Canvas2d is wasm-only"),
-                    });
-                    ds.fps_limit = fps;
-                    ds.msaa_samples = msaa;
-                    ds.max_bars = 0; // unlimited
-                    ds.recalc_mode = "per_frame".to_string();
-                    ds.save();
-                }
-                // Apply to runtime.
-                self.fps_limit = fps;
-                self.msaa_samples = msaa;
-                self.backend_auto_detect = false;
-            }
-        }
-
-        // Vello creates the target texture without COPY_SRC, which breaks screenshot
-        // readback. Recreate it with COPY_SRC added so copy_texture_to_buffer works.
-        screenshot::add_copy_src_to_target_texture(&mut surface, device);
-
-        let renderer = Renderer::new(
-            device,
-            RendererOptions {
-                use_cpu: false,
-                antialiasing_support: AaSupport::all(),
-                num_init_threads: NonZeroUsize::new(1),
-                pipeline_cache: None,
-            },
-        )
-        .expect("Failed to create renderer");
+        // The window's swapchain and paint context. A failure here is not
+        // fatal: the window is registered with no render state and the frame
+        // loop retries.
+        let render = create_render_state(&self.render_hub, &window, size.width, size.height)
+            .map_err(|e| {
+                error!("[App] render state for a new window: {e}");
+                e.to_string()
+            })
+            .ok();
 
         // Reuse the saved window_id when restoring; generate a fresh one for new windows.
         let window_id = if let Some(ws) = restore {
@@ -2144,19 +2094,9 @@ impl App<'_> {
             .unwrap_or(0);
         let app_id = self.core.register_session(Some(chart.window_id.clone()), now_secs);
         let pw = PerWindowState {
+            render,
+            render_init_error: None,
             window,
-            surface,
-            renderer,
-            scene: Scene::new(),
-            gpu_scene: Scene::new(),
-            toolbar_scene: Scene::new(),
-            toolbar_dirty: true,
-            sidebar_scene: Scene::new(),
-            sidebar_dirty_scene: true,
-            chart_scene: Scene::new(),
-            chart_dirty: true,
-            overlay_scene: Scene::new(),
-            overlay_dirty: true,
             chart,
             last_mouse_pos: (0.0, 0.0),
             mouse_pressed: false,
@@ -2164,7 +2104,6 @@ impl App<'_> {
             last_drag_pos: None,
             last_click: None,
             screenshot_pending: false,
-            screenshot_armed: false,
             screenshot_active_prev: false,
             unread_events_prev: false,
             pending_agent_screenshots: Vec::new(),
@@ -2181,23 +2120,11 @@ impl App<'_> {
             close_window_requested: false,
             restart_requested: false,
             delete_window_requested: false,
-            last_sidebar_hover_row: None,
             created_at: web_time::Instant::now(),
             // Never a skeleton at creation: see the first-run note above.
             // The flag survives for the promote path, which rebuilds windows
             // after a vault unlock.
             skeleton: false,
-            render_backend: mlc_app_sidebar_content::state::RenderBackend::VelloGpu,
-            instanced_renderer: None,
-            instanced_commands: Vec::new(),
-            gpu_instanced_commands: Vec::new(),
-            cpu_chart_pixels: Vec::new(),
-            cpu_chart_dims: (0, 0),
-            gpu_cpu_chart_pixels: Vec::new(),
-            gpu_cpu_chart_dims: (0, 0),
-            hybrid_renderer: None,
-            hybrid_ctx: None,
-            gpu_hybrid_ctx: None,
             visible_set: false,
             chrome_tooltip_start: web_time::Instant::now(),
             toolbar_tooltip: tooltip::TooltipState::with_delay(700.0),
@@ -2205,18 +2132,10 @@ impl App<'_> {
             spinner_start: None,
             awaiting_first_live_frame: false,
             shell_input:  mlc_app_input_shell::InputState::default(),
-            shell_dirty:  mlc_app_input_shell::DirtyFlags::default(),
             dispatch_out: mlc_app_input_shell::DispatchOut::default(),
         };
 
         self.windows.insert(win_id, pw);
-
-        // Spawn the GPU render thread on the first window creation.
-        // The thread is persistent across all frames so we avoid per-frame
-        // spawn overhead.
-        if self.gpu_cmd_tx.is_none() {
-            self.spawn_gpu_thread();
-        }
     }
 
     /// Propagate the current profile list from `profile_manager` into all open
@@ -2257,11 +2176,10 @@ impl App<'_> {
         }
 
         // 3. Drop all existing windows.
-        //    Removing from the HashMap drops PerWindowState which owns the winit
-        //    Window (Arc) and the RenderSurface.  winit will handle OS cleanup.
-        //    Block until the GPU thread releases the surfaces — it still holds
-        //    raw pointers into target_view from the previous Submit.
-        self.wait_for_gpu_frame_blocking();
+        //    Removing from the HashMap drops PerWindowState which owns the
+        //    winit Window (Arc) and its render state.  winit will handle OS
+        //    cleanup.  No swapchain may be released with a frame in flight.
+        self.wait_gpus_idle();
         let window_ids: Vec<winit::window::WindowId> = self.windows.keys().copied().collect();
         for wid in window_ids {
             if let Some(pw) = self.windows.remove(&wid) {
@@ -2459,7 +2377,6 @@ impl App<'_> {
                 pw.spinner_start = Some(spinner_instant);
                 pw.chart.close_profile_manager();
                 pw.chart.panel_app.user_settings_state.show_welcome_wizard = false;
-                pw.chart_dirty = true;
                 pw.window.request_redraw();
             }
         }
@@ -2632,23 +2549,14 @@ impl App<'_> {
     }
 
     /// Swap tail of promote — runs on the main thread in user_event when the
-    /// worker delivers `UserEvent::PromoteReady`. Mirrors the old synchronous
-    /// swap block exactly: wait_for_gpu_frame_blocking, swap chart in-place,
-    /// flip skeleton flag, warm background tabs.
+    /// worker delivers `UserEvent::PromoteReady`: swap chart in-place, flip
+    /// the skeleton flag, warm background tabs.
     fn finish_promote(
         &mut self,
         results: Vec<PromoteWindowResult>,
         event_loop: &ActiveEventLoop,
     ) {
         let swap_t0 = mlc_backend_data_bridge::elapsed_ms();
-
-        // Block until any in-flight GPU frame finishes before touching chart state.
-        self.wait_for_gpu_frame_blocking();
-        let t_gpu_wait = mlc_backend_data_bridge::elapsed_ms();
-        debug!(
-            "[App] finish_promote: gpu-wait {}ms",
-            t_gpu_wait.saturating_sub(swap_t0),
-        );
 
         let saved = self.saved_windows.clone();
         let existing_count = self.windows.len();
@@ -2689,16 +2597,11 @@ impl App<'_> {
                 pw.window_id = r.window_id;
                 pw.skeleton = false;
                 pw.visible_set = true; // already on screen — don't hide again
-                // Keep the spinner running: it is cleared in scene_builder on
-                // the first frame that actually composites the live chart, so
+                // Keep the spinner running: it is cleared by the paint on
+                // the first frame that actually draws the live chart, so
                 // it masks the first-live-tick event-backlog drain instead of
                 // blinking out a frame early onto a blank panel.
                 pw.awaiting_first_live_frame = true;
-                // Invalidate all render caches so the live content draws next frame.
-                pw.toolbar_dirty = true;
-                pw.sidebar_dirty_scene = true;
-                pw.chart_dirty = true;
-                pw.overlay_dirty = true;
                 pw.window.request_redraw();
                 // Background tab warm-up is DEFERRED to the pass after the
                 // first live frame (about_to_wait): warm_background_tabs
@@ -2732,144 +2635,15 @@ impl App<'_> {
         );
     }
 
-    /// Wait for the GPU render thread to finish the current frame, if one is pending.
-    ///
-    /// Called before any operation that accesses GPU-owned fields (`surface`,
-    /// `renderer`, `gpu_scene`) — e.g. `resize_surface` in `window_event`.
-    /// In the common case (GPU already done) this returns immediately without
-    /// blocking because the channel already has a message waiting.
-    ///
-    /// Uses a 16 ms timeout so that resize events during a slow GPU frame do
-    /// not stall the main thread long enough for the broadcast receiver to fall
-    /// behind and start dropping ticks.  If the GPU thread does not respond
-    /// within the budget, the wait is skipped and `gpu_frame_pending` is cleared
-    /// optimistically — the GPU thread will still finish in the background.
-    fn wait_for_gpu_frame(&mut self) {
-        if !self.gpu_frame_pending {
-            return;
-        }
-        if let Some(ref done_rx) = self.gpu_done_rx {
-            match done_rx.recv_timeout(std::time::Duration::from_millis(16)) {
-                Ok(done) => {
-                    if done.close_all {
-                        self.close_all_requested = true;
-                    }
-                }
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                    // GPU thread is still working; skip the wait to keep the
-                    // main thread responsive.  The GPU thread will finish on its
-                    // own and the next frame will pick up the done signal.
-                }
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                    error!("[App] GPU render thread channel closed (wait_for_gpu_frame)");
-                    self.close_all_requested = true;
-                }
+    /// Let every window's GPU work land: called before windows or their
+    /// render states are dropped, so no swapchain is released with a frame
+    /// still in flight.
+    fn wait_gpus_idle(&self) {
+        for pw in self.windows.values() {
+            if let Some(render) = pw.render.as_ref() {
+                render.wait_gpu_idle();
             }
         }
-        self.gpu_frame_pending = false;
-    }
-
-    /// Like [`wait_for_gpu_frame`] but blocks unconditionally until the GPU
-    /// thread acknowledges the in-flight frame. Use before dropping any
-    /// `PerWindowState` (the GPU thread holds raw pointers into surface /
-    /// gpu_scene / renderer; dropping while the frame is in flight makes
-    /// wgpu fail the TextureView generation check inside `create_bind_group`).
-    fn wait_for_gpu_frame_blocking(&mut self) {
-        if !self.gpu_frame_pending {
-            return;
-        }
-        if let Some(ref done_rx) = self.gpu_done_rx {
-            match done_rx.recv() {
-                Ok(done) => {
-                    if done.close_all {
-                        self.close_all_requested = true;
-                    }
-                }
-                Err(_) => {
-                    error!("[App] GPU render thread channel closed (wait_for_gpu_frame_blocking)");
-                    self.close_all_requested = true;
-                }
-            }
-        }
-        self.gpu_frame_pending = false;
-    }
-
-    /// Spawn the persistent GPU render thread.
-    ///
-    /// The thread waits on a sync channel for `GpuCommand::Submit`, calls
-    /// `submit_window_gpu` for every window address it receives, then sends a
-    /// `GpuDone` back.  It exits cleanly on `GpuCommand::Shutdown`.
-    ///
-    /// # Safety
-    ///
-    /// The caller (main thread in `about_to_wait`) guarantees:
-    ///   1. Each `pw_addr` in `Submit.window_addrs` is the address of a live
-    ///      `PerWindowState` on the heap that no other thread is concurrently
-    ///      mutating.
-    ///   2. `render_cx_addr` is the address of a live `RenderContext` that is
-    ///      not mutated while the GPU thread is running.
-    ///   3. After signalling `Submit`, the main thread does not access the GPU
-    ///      fields (`gpu_scene`, `renderer`, `surface`) of any PerWindowState
-    ///      until it receives `GpuDone`.  It MAY safely read/write `scene`,
-    ///      `chart`, and all other non-GPU fields during this window.
-    fn spawn_gpu_thread(&mut self) {
-        let (cmd_tx, cmd_rx) = std::sync::mpsc::sync_channel::<GpuCommand>(1);
-        let (done_tx, done_rx) = std::sync::mpsc::channel::<GpuDone>();
-
-        let handle = std::thread::Builder::new()
-            .name("gpu-render".to_string())
-            .spawn(move || {
-                loop {
-                    let cmd = match cmd_rx.recv() {
-                        Ok(c) => c,
-                        Err(_) => break, // channel closed
-                    };
-
-                    match cmd {
-                        GpuCommand::Shutdown => break,
-                        GpuCommand::Submit { window_addrs, msaa_samples, render_cx_addr } => {
-                            let mut close_all = false;
-                            let mut total_gpu_us = 0u64;
-                            let mut render_tex_us = 0u64;
-                            let mut present_us = 0u64;
-
-                            // SAFETY: each address is a unique live PerWindowState;
-                            // the main thread waits for GpuDone before touching
-                            // gpu_scene, renderer, or surface on any of them.
-                            let render_cx: &RenderContext =
-                                unsafe { &*(render_cx_addr as *const RenderContext) };
-
-                            for pw_addr in window_addrs {
-                                let pw: &mut PerWindowState =
-                                    unsafe { &mut *(pw_addr as *mut PerWindowState) };
-
-                                // submit_window_gpu reads pw.gpu_scene (not pw.scene).
-                                let (rt_us, pr_us) = submit_window_gpu_from_gpu_scene(
-                                    pw,
-                                    render_cx,
-                                    &mut close_all,
-                                    msaa_samples,
-                                );
-                                render_tex_us += rt_us;
-                                present_us += pr_us;
-                                total_gpu_us += rt_us + pr_us;
-                            }
-
-                            let _ = done_tx.send(GpuDone {
-                                close_all,
-                                total_gpu_us,
-                                render_tex_us,
-                                present_us,
-                            });
-                        }
-                    }
-                }
-            })
-            .expect("Failed to spawn gpu-render thread");
-
-        self.gpu_cmd_tx = Some(cmd_tx);
-        self.gpu_done_rx = Some(done_rx);
-        self.gpu_thread = Some(handle);
     }
 
     /// Sync OS window position/size into `ChartApp` fields for every open,
@@ -3152,7 +2926,6 @@ impl App<'_> {
         if let Some(message) = write_failure {
             pw.chart.push_system_event(mlc_core::SystemEventKind::Info, "Forum post failed", message, true);
         }
-        pw.overlay_dirty = true;
         pw.window.request_redraw();
     }
 
@@ -3414,7 +3187,6 @@ impl App<'_> {
             pw.chart.push_system_event(mlc_core::SystemEventKind::Info, "Message not sent", message, true);
         }
 
-        pw.overlay_dirty = true;
         pw.window.request_redraw();
     }
 
@@ -3457,7 +3229,6 @@ impl App<'_> {
                         // reading `CommunityState` directly.
                         pw.chart.panel_app.user_settings_state.account_classes = classes.clone();
                         pw.chart.panel_app.user_settings_state.account_roles = roles.clone();
-                        pw.overlay_dirty = true;
                     }
                     self.forum2_pending = None;
                 }
@@ -3764,7 +3535,6 @@ impl App<'_> {
                 mlc_updater::DmState::Identity { fingerprint } => {
                     for pw in self.windows.values_mut() {
                         pw.chart.panel_app.community_state.dm.identity_fingerprint = Some(fingerprint.clone());
-                        pw.overlay_dirty = true;
                     }
                 }
                 settled => {
@@ -4379,7 +4149,6 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             {
                 if pw.chart.agent.drain_events() {
                     pw.chart.sidebar_data_dirty = true;
-                    pw.sidebar_dirty_scene = true;
                     pw.window.request_redraw();
                 }
             }
@@ -4705,7 +4474,9 @@ impl ApplicationHandler<UserEvent> for App<'_> {
         }
 
         // ── Drain performance actions from all windows ─────────────────────
-        let mut reset_instanced_renderer = false;
+        // A backend change rebuilds every window's render state, so it is
+        // noted here and applied once the drain is over.
+        let mut backend_pick: Option<String> = None;
         for pw in self.windows.values_mut() {
             for action in pw.chart.perf_actions.drain(..) {
                 match action {
@@ -4740,45 +4511,43 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                         info!("[App] Perf logging → {}", self.perf_log_enabled);
                     }
                     mlc_app::PerfAction::SetBackend(ref name) => {
-                        use mlc_app_sidebar_content::state::RenderBackend;
-                        let new_backend = match name.as_str() {
-                            "Instanced wGPU" => RenderBackend::InstancedWgpu,
-                            "Vello CPU" => RenderBackend::VelloCpu,
-                            "Vello Hybrid" => RenderBackend::VelloHybrid,
-                            "Tiny-Skia CPU" => RenderBackend::TinySkia,
-                            _ => RenderBackend::VelloGpu,
-                        };
-                        if new_backend != self.render_backend {
-                            reset_instanced_renderer = true;
-                        }
-                        self.render_backend = new_backend;
-                        info!("[App] Backend → {:?}", self.render_backend);
-                        // Persist to device_settings.json
-                        {
-                            let mut ds = mlc_core::user_profile::DeviceSettings::load();
-                            ds.render_backend = Some(match new_backend {
-                                RenderBackend::VelloGpu => mlc_core::user_profile::device_settings::RenderBackend::VelloGpu,
-                                RenderBackend::InstancedWgpu => mlc_core::user_profile::device_settings::RenderBackend::InstancedWgpu,
-                                RenderBackend::VelloCpu => mlc_core::user_profile::device_settings::RenderBackend::VelloCpu,
-                                RenderBackend::VelloHybrid => mlc_core::user_profile::device_settings::RenderBackend::VelloHybrid,
-                                RenderBackend::TinySkia => mlc_core::user_profile::device_settings::RenderBackend::TinySkia,
-                                RenderBackend::Canvas2d => unreachable!("Canvas2d is wasm-only"),
-                            });
-                            ds.save();
-                            self.backend_auto_detect = false;
-                        }
+                        backend_pick = Some(name.clone());
                     }
                     mlc_app::PerfAction::ToggleVsync => {
-                        // VSync is hardcoded to AutoNoVsync in the surface config — no-op.
+                        // VSync stays off: every surface is brought up in
+                        // `AutoNoVsync` and the shell paces its own frames
+                        // by `fps_limit` — no-op.
                     }
                 }
             }
         }
-        // Note: we intentionally do NOT drop pw.instanced_renderer on backend
-        // switch.  The GPU thread may still be using it for the in-flight frame.
-        // The renderer is lazily created with surface_texture.format() so it
-        // always matches the swapchain; keeping it alive just costs some GPU memory.
-        let _ = reset_instanced_renderer;
+        if let Some(ref name) = backend_pick {
+            use mlc_app_sidebar_content::state::RenderBackend;
+            let picked = match name.as_str() {
+                "URX CPU" => RenderBackend::UrxCpu,
+                _ => RenderBackend::UrxWgpu,
+            };
+            // The hub for the picked backend. A GPU pick probes the machine
+            // as at startup, so the hub may land on `UrxCpu` where there is
+            // no GPU to paint with.
+            let next_saved = saved_backend(picked);
+            self.render_hub = render_hub_for(Some(next_saved));
+            self.render_backend = panel_backend(self.render_hub.active());
+            info!("[App] Backend → {:?}", self.render_backend);
+            // Every window's render state belongs to the previous backend:
+            // each is dropped here, its GPU work idle first, and the frame
+            // loop builds a new one.
+            for pw in self.windows.values_mut() {
+                if let Some(render) = pw.render.take() {
+                    render.wait_gpu_idle();
+                }
+                pw.window.request_redraw();
+            }
+            // Persist to device_settings.json
+            let mut ds = mlc_core::user_profile::DeviceSettings::load();
+            ds.render_backend = Some(next_saved);
+            ds.save();
+        }
         let _t2 = web_time::Instant::now();
 
         // ── Flush dirty presets to disk ──────────────────────────────────
@@ -4993,20 +4762,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             || self.windows.values().any(|pw| pw.close_requested);
 
         if shutdown {
-            // Block until any in-flight GPU frame finishes before we tear
-            // anything down. The GPU thread holds raw pointers into
-            // PerWindowState (surface.target_view + the swapchain semaphore
-            // owned by the surface); dropping those mid-flight crashes
-            // wgpu-hal at `SwapchainAcquireSemaphore … still in use`.
-            self.wait_for_gpu_frame_blocking();
-            // Shutdown the GPU render thread cleanly, then join it so the
-            // thread is fully gone before we drop the windows / surfaces.
-            if let Some(tx) = self.gpu_cmd_tx.take() {
-                let _ = tx.send(GpuCommand::Shutdown);
-            }
-            if let Some(handle) = self.gpu_thread.take() {
-                let _ = handle.join();
-            }
+            self.wait_gpus_idle();
             self.save_all(&[]);
             event_loop.exit();
             return;
@@ -5061,11 +4817,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
 
                 self.save_all(&deleted_ids);
 
-                // Block until any in-flight GPU frame is done — dropping a
-                // PerWindowState while the GPU thread still holds a raw
-                // pointer to its surface.target_view trips wgpu's generation
-                // check (vello 0.8 / wgpu-core 28).
-                self.wait_for_gpu_frame_blocking();
+                self.wait_gpus_idle();
                 for (wid, _) in windows_to_close {
                     if let Some(pw) = self.windows.remove(&wid) {
                         // Release this window's AppSession + any presets it
@@ -5311,8 +5063,6 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                     .send(mlc_updater::UpdaterCommand::StartOAuth(provider));
                 for pw in self.windows.values_mut() {
                     pw.chart.panel_app.cloud_login_state.is_open = false;
-                    pw.chart_dirty = true;
-                    pw.overlay_dirty = true;
                     pw.window.request_redraw();
                 }
             }
@@ -5354,8 +5104,6 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                     if pw.chart.panel_app.toolbar_state.screenshot_destination == ScreenshotDestination::ShareLink {
                         pw.chart.panel_app.toolbar_state.screenshot_destination = ScreenshotDestination::Clipboard;
                     }
-                    pw.chart_dirty = true;
-                    pw.overlay_dirty = true;
                     pw.window.request_redraw();
                 }
                 // Routed through the system-event bus (system-event-bus arc,
@@ -5410,7 +5158,6 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                     for pw in self.windows.values_mut() {
                         pw.chart.panel_app.user_settings_state.redeem_status =
                             RedeemStatus::Failed { message: "Enter a code first".to_string() };
-                        pw.overlay_dirty = true;
                         pw.window.request_redraw();
                     }
                 } else {
@@ -5455,7 +5202,6 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                     for pw in self.windows.values_mut() {
                         pw.chart.panel_app.user_settings_state.nick_status =
                             NickStatus::Failed { message: "Enter a nickname first".to_string() };
-                        pw.overlay_dirty = true;
                         pw.window.request_redraw();
                     }
                     // Same status is applied to every window above (shared
@@ -5543,8 +5289,6 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                             let st = &mut pw.chart.panel_app.cloud_login_state;
                             st.is_open = true;
                             st.phase = CloudLoginPhase::ChooseProvider;
-                            pw.chart_dirty = true;
-                            pw.overlay_dirty = true;
                             pw.window.request_redraw();
                         }
                     }
@@ -6667,8 +6411,6 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                     let next = CloudOverlayData::Update { phase: phase.clone() };
                     if ov.data != next {
                         ov.data = next;
-                        pw.chart_dirty = true;
-                        pw.overlay_dirty = true;
                         pw.window.request_redraw();
                     }
                 }
@@ -6751,8 +6493,6 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                         }
                         if matches!(ov.data, CloudOverlayData::Empty) {
                             ov.data = CloudOverlayData::Loading;
-                            pw.chart_dirty = true;
-                            pw.overlay_dirty = true;
                             pw.window.request_redraw();
                         } else if matches!(ov.data, CloudOverlayData::News { .. }) && ov.news_due_for_refresh() {
                             // Quiet: `data` stays on screen as-is, only the
@@ -6795,8 +6535,6 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                                 ov.news_refreshing = false;
                             }
                         }
-                        pw.chart_dirty = true;
-                        pw.overlay_dirty = true;
                         pw.window.request_redraw();
                     }
                 }
@@ -7239,7 +6977,6 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                     account_provider.clone().unwrap_or_default();
                 if pw.chrome_state.account_label != account_label {
                     pw.chrome_state.account_label = account_label.clone();
-                    pw.toolbar_dirty = true;
                     pw.window.request_redraw();
                 }
                 pw.chrome_state.account_provider = account_provider.clone();
@@ -7251,12 +6988,10 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                     pw.chart.panel_app.user_settings_state.header_account_display;
                 if pw.chrome_state.header_account_display != header_account_display {
                     pw.chrome_state.header_account_display = header_account_display;
-                    pw.toolbar_dirty = true;
                     pw.window.request_redraw();
                 }
                 if pw.chrome_state.update != update_state {
                     pw.chrome_state.update = update_state;
-                    pw.toolbar_dirty = true;
                     pw.window.request_redraw();
                 }
             }
@@ -7698,7 +7433,6 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                             pw.chart.panel_app.community_state.forum2.invalidate_me();
                         }
                     }
-                    pw.overlay_dirty = true;
                     pw.window.request_redraw();
                 }
                 if let Some(status) = nick_status.as_ref() {
@@ -7718,7 +7452,6 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                     if saved {
                         pw.chart.panel_app.community_state.forum2.invalidate_me();
                     }
-                    pw.overlay_dirty = true;
                     pw.window.request_redraw();
                 }
                 // Forum board — apply the settled `forum_state` answer onto
@@ -7766,7 +7499,6 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                         // view while this was in flight: leave the view
                         // exactly as it is — same tolerance the list's own
                         // background refresh gets below.
-                        pw.overlay_dirty = true;
                         pw.window.request_redraw();
                     } else if ov.is_open {
                         match &mut ov.forum_view {
@@ -7927,7 +7659,6 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                             }
                             _ => {}
                         }
-                        pw.overlay_dirty = true;
                         pw.window.request_redraw();
                     }
                 }
@@ -8164,7 +7895,6 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                 perf.bar_apply_us = pw.chart.last_bar_apply_us;
                 perf.ob_event_count = pw.chart.last_ob_event_count;
                 perf.trade_event_count = pw.chart.last_trade_event_count;
-                perf.composite_us = pw.chart.last_composite_us;
                 perf.about_to_wait_us = self.cached_about_to_wait_us;
             }
 
@@ -8237,41 +7967,31 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             }
 
             if pw.chart.drain_pending_screenshot() {
-                // Arm instead of setting `screenshot_pending` directly: the
-                // GPU thread is one tick behind scene build (see
-                // `screenshot_armed`'s doc), so the scene it is about to
-                // capture right now was built BEFORE this click landed.
-                // Force a full rebuild on the very next `build_window_scene`
-                // pass too — the toolbar/chart/overlay sub-scenes are
-                // cached, and a stale one built before the request could
-                // still carry an already-painted tooltip/dropdown/preview.
-                pw.screenshot_armed = true;
-                pw.chart_dirty = true;
-                pw.overlay_dirty = true;
-                pw.toolbar_dirty = true;
+                // The frame this pass paints at its end is built after this
+                // click landed, with the overlays suppressed; the capture is
+                // read from it right after it is submitted.
+                pw.screenshot_pending = true;
             }
 
             // Camera button active-phase expiry (owner ruling 2026-09-05):
-            // the toolbar strip is cached behind `toolbar_dirty`, and
-            // nothing else invalidates it purely on the passage of time —
-            // compare against the last value seen so the strip repaints
-            // exactly once when `screenshot_active()` flips false, instead
-            // of visibly staying "active" past its ~1s window.
+            // native only repaints on events, and nothing else asks for a
+            // frame purely on the passage of time — compare against the
+            // last value seen so the strip repaints exactly once when
+            // `screenshot_active()` flips false, instead of visibly staying
+            // "active" past its ~1s window.
             {
                 let screenshot_active_now = pw.chart.panel_app.toolbar_state.screenshot_active();
                 if screenshot_active_now != pw.screenshot_active_prev {
                     pw.screenshot_active_prev = screenshot_active_now;
-                    pw.toolbar_dirty = true;
                     pw.window.request_redraw();
                 }
             }
             // Unread system-events badge edge check (owner scope §8) — same
-            // "cached strip, no click to invalidate it" gap as the block above.
+            // "no click to ask for a frame" gap as the block above.
             {
                 let unread_now = pw.chart.unread_count() > 0;
                 if unread_now != pw.unread_events_prev {
                     pw.unread_events_prev = unread_now;
-                    pw.toolbar_dirty = true;
                     pw.window.request_redraw();
                 }
             }
@@ -8311,11 +8031,10 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                 }
             }
 
-            // Chart-sharing arc, screenshot leg: `gpu_submit`'s
-            // `ScreenshotDestination::ShareLink` capture branch has no
-            // `UpdaterHandle` (it runs off a bare `&mut PerWindowState`),
-            // so it stages the PNG bytes here instead of sending the
-            // command itself.
+            // Chart-sharing arc, screenshot leg: the frame's capture pass
+            // has no `UpdaterHandle` (it runs off a bare `&mut
+            // PerWindowState`), so it stages the PNG bytes here instead of
+            // sending the command itself.
             if let Some((title, png)) = pw.pending_share_screenshot.take() {
                 let _ = self
                     .updater_handle
@@ -8451,169 +8170,125 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                 }
             }
 
-            // Clock string + time-based indicator progress refresh once per second.
-            // Mark toolbar dirty (clock), sidebar dirty (perf panel data) and chart
-            // dirty (current-bar progress). Cheap scene rebuilds (~1ms measured).
-            for pw in self.windows.values_mut() {
-                pw.toolbar_dirty = true;
-                pw.sidebar_dirty_scene = true;
-                pw.chart_dirty = true;
-            }
         }
-
-        // Propagate chart.sidebar_data_dirty → pw.sidebar_dirty_scene.
-        // chart.sidebar_data_dirty is set by tick() after any LiveUpdate and
-        // by sidebar panel toggle handlers.  When it fires, the sidebar scene
-        // must be rebuilt so the new data is reflected in the vector graphics.
-        // New bar data also means chart panels need redrawing (new candle, price
-        // labels shift, indicators update) — mark chart dirty too.
-        for pw in self.windows.values_mut() {
-            if pw.chart.sidebar_data_dirty {
-                pw.sidebar_dirty_scene = true;
-                pw.chart_dirty = true;
-            }
-        }
-        // Sidebar rebuilds event-driven: hover-row change, data tick, resize, PTY drain.
-        // The per-second timer above already marks sidebar_dirty_scene for data refresh.
-        // No unconditional per-frame force — avoids ~25 String allocs + 137 register
-        // calls every frame when the sidebar is open.
 
         let _t7 = web_time::Instant::now();
 
-        // ── Pipelined rendering ─────────────────────────────────────────────
+        // ── Frame ───────────────────────────────────────────────────────────
         //
-        // The GPU render thread runs `submit_window_gpu_from_gpu_scene` for
-        // all windows while the main thread builds the *next* frame's scenes.
-        // This hides GPU latency (~7-13ms) behind the CPU scene-build phase.
-        //
-        // Protocol:
-        //   1. Wait (blocking) for the previous frame's GpuDone (first frame: no wait).
-        //   2. Drain alert delivery events — the GPU thread may have attached
-        //      screenshots to pending_delivery_events; drain now that it's safe.
-        //   3. Swap pw.scene ↔ pw.gpu_scene for each active window.
-        //      After the swap: gpu_scene = just-built scene (ready to render),
-        //      scene = stale buffer (will be cleared and rebuilt below).
-        //   4. Signal the GPU thread to start rendering gpu_scene.
-        //   5. Build the next frame's scenes via thread::scope (CPU parallel).
-        //      This runs concurrently with step 4 — the GPU thread touches only
-        //      gpu_scene/renderer/surface; the main thread touches only scene.
-        //
-        // Safety invariants (same as the previous implementation plus):
-        //   • After the swap and before GpuDone: main thread MUST NOT access
-        //     pw.gpu_scene, pw.renderer, or pw.surface.  It only writes to
-        //     pw.scene and reads/writes app-level fields (chart, etc.).
-        //   • The render_cx pointer passed to the GPU thread remains valid for
-        //     the lifetime of App (it lives on the stack of run_app, never
-        //     moves, and we never drop it while the GPU thread is running).
-
+        // Every window that is not minimized is painted and submitted on this
+        // thread, through the uzor render hub. The deferred work below runs
+        // first; the frame goes out at the end of the pass.
         let mut total_scene_us = 0u64;
-        let mut total_gpu_us = 0u64;
-        let mut gpu_wait_us = 0u64;
+        let mut total_render_tex_us = 0u64;
+        let mut total_present_us = 0u64;
 
-        // Step 1: wait for the GPU thread to finish the previous frame.
-        if self.gpu_frame_pending {
-            if let Some(ref done_rx) = self.gpu_done_rx {
-                let wait_t0 = web_time::Instant::now();
-                match done_rx.recv() {
-                    Ok(done) => {
-                        gpu_wait_us = wait_t0.elapsed().as_micros() as u64;
-                        total_gpu_us = done.total_gpu_us;
-                        self.cached_render_tex_us = done.render_tex_us;
-                        self.cached_present_us = done.present_us;
-                        if done.close_all {
-                            self.close_all_requested = true;
-                        }
-                    }
-                    Err(_) => {
-                        error!("[App] GPU render thread channel closed unexpectedly");
-                        self.close_all_requested = true;
-                    }
-                }
+        // The previous frame was submitted at the end of the last pass, so
+        // it is on screen by now.
+        //
+        // Order matters:
+        //   1. drain_pending_cold_apply — runs the deferred ~1.3-1.8s
+        //      `apply_preset_cold` body. We're here ONE frame after
+        //      LoadPreset parked the previous state into a placeholder
+        //      grid, so the user saw the loading skeleton + spinner
+        //      during that frame. Cold body now runs synchronously
+        //      under that visible skeleton; when it returns,
+        //      load_state flips back to Live and the panel populates.
+        //   2. drain_pending_cure_after_preset_load — runs the warm
+        //      cure `request_bars` sweep. The loading skeleton is
+        //      visible NOW so the 100-220ms request_bars batch can
+        //      run without freezing the old chart.
+        for pw in self.windows.values_mut() {
+            let had_stash = pw.chart.pending_cold_apply.is_some();
+            pw.chart.drain_pending_cold_apply();
+            if had_stash {
+                // After cold apply the panel_grid is fresh — kick the
+                // renderer or it would sit waiting for next input event.
+                pw.window.request_redraw();
             }
-            self.gpu_frame_pending = false;
+        }
+        for pw in self.windows.values_mut() {
+            pw.chart.drain_pending_cure_after_preset_load();
+        }
 
-            // After GpuDone the previous frame has been presented on screen.
-            //
-            // Order matters:
-            //   1. drain_pending_cold_apply — runs the deferred ~1.3-1.8s
-            //      `apply_preset_cold` body. We're here ONE frame after
-            //      LoadPreset parked the previous state into a placeholder
-            //      grid, so the user saw the loading skeleton + spinner
-            //      during that frame. Cold body now runs synchronously
-            //      under that visible skeleton; when it returns,
-            //      load_state flips back to Live and the panel populates.
-            //   2. drain_pending_cure_after_preset_load — runs the warm
-            //      cure `request_bars` sweep. The loading skeleton is
-            //      visible NOW so the 100-220ms request_bars batch can
-            //      run without freezing the old chart.
-            for pw in self.windows.values_mut() {
-                let had_stash = pw.chart.pending_cold_apply.is_some();
-                pw.chart.drain_pending_cold_apply();
-                if had_stash {
-                    // After cold apply the panel_grid is fresh — kick the
-                    // renderer or it would sit waiting for next input event.
-                    pw.chart_dirty = true;
-                    pw.window.request_redraw();
-                }
-            }
-            for pw in self.windows.values_mut() {
-                pw.chart.drain_pending_cure_after_preset_load();
-            }
+        // Background-warm: hydrate one open-tab preset per frame into
+        // live_preset_cache so a user click on any chrome-bar tab is
+        // always a warm cache hit (zero-flicker swap, ~3ms total).
+        // Self-paced via VecDeque — finite, exits when empty.
+        for pw in self.windows.values_mut() {
+            pw.chart.seed_background_warm_if_idle();
+            pw.chart.drain_one_background_warm();
+        }
 
-            // Background-warm: hydrate one open-tab preset per frame into
-            // live_preset_cache so a user click on any chrome-bar tab is
-            // always a warm cache hit (zero-flicker swap, ~3ms total).
-            // Self-paced via VecDeque — finite, exits when empty.
-            for pw in self.windows.values_mut() {
-                pw.chart.seed_background_warm_if_idle();
-                pw.chart.drain_one_background_warm();
-            }
+        // Paint, submit and capture every window that is not minimized. A
+        // window without a render state gets one here — its first frame, a
+        // frame after a backend change, or a retry after a failed surface —
+        // and paints the frame it lands in.
+        let frame_time = screenshot::now_ms();
+        let msaa_samples = self.msaa_samples;
 
-            // Make any newly created window visible — but hold it back until its
-            // chart actually has bars to draw, so a freshly promoted (post-login)
+        for pw in self.windows.values_mut() {
+            if pw.window.is_minimized().unwrap_or(false) {
+                continue;
+            }
+            if !ensure_render_state(&self.render_hub, pw) {
+                continue;
+            }
+            let (paint_us, render_tex_us, present_us) = present_window(pw, frame_time, msaa_samples);
+            total_scene_us += paint_us;
+            total_render_tex_us += render_tex_us;
+            total_present_us += present_us;
+            total_present_us += present_us;
+
+            // Make a new window visible — but hold it back until its chart
+            // actually has bars to draw, so a freshly promoted (post-login)
             // window doesn't flash an empty chart for ~2s while data loads. A
             // timeout fallback shows it anyway if data never arrives (so it can
             // never stay invisible forever).
-            for pw in self.windows.values_mut() {
-                if !pw.visible_set {
-                    // Skeleton (loading/login) windows have no bars by design —
-                    // show them immediately (the loading screen IS their content).
-                    // Live windows wait for bars (or a 4s timeout) to avoid the
-                    // empty-chart flash.
-                    //
-                    // The bars test was `.map(|_w| false)` from 7fc33a90
-                    // (2026-06-19) until 2026-09-02 — the Phase X0/C5c
-                    // refactor moved per-Kind series storage out of
-                    // `ChartContainer` into `DataBubble`, `has_data()` went
-                    // with it, and the call site was stubbed to a constant
-                    // rather than rewritten. A constant `false` cannot ever
-                    // satisfy the middle arm, so for two and a half months
-                    // EVERY non-skeleton window was gated on nothing but the
-                    // 4s timeout: a returning user's main window sat
-                    // invisible for four seconds with its bars already in
-                    // hand. The promote path never showed the symptom
-                    // because it sets `visible_set` itself.
-                    //
-                    // `bubbles().bars(current_tag_id)` is how the rest of
-                    // this file has asked the same question since that
-                    // refactor (see the perf panel's `total_bars` sum).
-                    let ready = pw.skeleton
-                        || pw.chart
-                            .panel_app
-                            .panel_grid
-                            .active_container()
-                            .map(|w| !pw.chart.core.bubbles().bars(w.current_tag_id).is_empty())
-                            .unwrap_or(false)
-                        || pw.created_at.elapsed() >= std::time::Duration::from_secs(4);
-                    if ready {
-                        pw.window.set_visible(true);
-                        pw.visible_set = true;
-                    }
+            if !pw.visible_set {
+                // Skeleton (loading/login) windows have no bars by design —
+                // show them immediately (the loading screen IS their content).
+                // Live windows wait for bars (or a 4s timeout) to avoid the
+                // empty-chart flash.
+                //
+                // The bars test was `.map(|_w| false)` from 7fc33a90
+                // (2026-06-19) until 2026-09-02 — the Phase X0/C5c
+                // refactor moved per-Kind series storage out of
+                // `ChartContainer` into `DataBubble`, `has_data()` went
+                // with it, and the call site was stubbed to a constant
+                // rather than rewritten. A constant `false` cannot ever
+                // satisfy the middle arm, so for two and a half months
+                // EVERY non-skeleton window was gated on nothing but the
+                // 4s timeout: a returning user's main window sat
+                // invisible for four seconds with its bars already in
+                // hand. The promote path never showed the symptom
+                // because it sets `visible_set` itself.
+                //
+                // `bubbles().bars(current_tag_id)` is how the rest of
+                // this file has asked the same question since that
+                // refactor (see the perf panel's `total_bars` sum).
+                let ready = pw.skeleton
+                    || pw.chart
+                        .panel_app
+                        .panel_grid
+                        .active_container()
+                        .map(|w| !pw.chart.core.bubbles().bars(w.current_tag_id).is_empty())
+                        .unwrap_or(false)
+                    || pw.created_at.elapsed() >= std::time::Duration::from_secs(4);
+                if ready {
+                    pw.window.set_visible(true);
+                    pw.visible_set = true;
                 }
             }
         }
 
-        // Step 2: drain alert delivery events (screenshots attached by GPU thread).
+        // Cache timing values so the next frame's populate block can display them.
+        self.cached_scene_us = total_scene_us;
+        self.cached_gpu_us = total_render_tex_us + total_present_us;
+        self.cached_render_tex_us = total_render_tex_us;
+        self.cached_present_us = total_present_us;
+
+        // Step: drain alert delivery events (screenshots attached by this frame's capture pass).
         //
         // `self.mlc_alert_delivery.is_some()` (a bool check, no live borrow)
         // gates the whole block instead of `if let Some(ref delivery) = ...`
@@ -8681,105 +8356,6 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                 }
             }
         }
-
-        // Collect mutable references to non-minimized windows.
-        let mut window_refs: Vec<&mut PerWindowState> = self
-            .windows
-            .values_mut()
-            .filter(|pw| !pw.window.is_minimized().unwrap_or(false))
-            .collect();
-
-        let frame_time = screenshot::now_ms();
-        let msaa_samples = self.msaa_samples;
-
-        // Sync render_backend from App-level setting into each per-window state so
-        // build_window_scene (which only receives &mut PerWindowState) can branch on it.
-        let current_backend = self.render_backend;
-        for pw in window_refs.iter_mut() {
-            pw.render_backend = current_backend;
-        }
-
-        // Step 3: swap scene ↔ gpu_scene for each active window so the GPU
-        // thread gets the freshly-built scene while the main thread gets a
-        // clean buffer for the next build pass.
-        for pw in window_refs.iter_mut() {
-            std::mem::swap(&mut pw.scene, &mut pw.gpu_scene);
-            // pw.scene (formerly gpu_scene) will be reset at the start of
-            // build_window_scene, so we don't need to reset it here.
-            // Also swap instanced buffers so the GPU thread renders the
-            // instances built this frame while the main thread fills new ones.
-            std::mem::swap(&mut pw.instanced_commands, &mut pw.gpu_instanced_commands);
-            std::mem::swap(&mut pw.cpu_chart_pixels, &mut pw.gpu_cpu_chart_pixels);
-            std::mem::swap(&mut pw.cpu_chart_dims, &mut pw.gpu_cpu_chart_dims);
-            std::mem::swap(&mut pw.hybrid_ctx, &mut pw.gpu_hybrid_ctx);
-        }
-
-        // Step 4: signal the GPU render thread to start rendering gpu_scene.
-        let render_cx_addr = &self.render_cx as *const RenderContext as usize;
-        let window_addrs: Vec<usize> = window_refs
-            .iter()
-            .map(|pw| (*pw) as *const PerWindowState as usize)
-            .collect();
-
-        if let Some(ref cmd_tx) = self.gpu_cmd_tx {
-            if !window_addrs.is_empty() {
-                let _ = cmd_tx.send(GpuCommand::Submit {
-                    window_addrs,
-                    msaa_samples,
-                    render_cx_addr,
-                });
-                self.gpu_frame_pending = true;
-            }
-        }
-
-        // Step 5: build the next frame's scenes (CPU parallel via thread::scope).
-        // Runs concurrently with the GPU thread rendering the previous frame.
-        //
-        // Safety: each pw_addr points to a distinct live PerWindowState.
-        // The GPU thread only touches pw.gpu_scene/renderer/surface;
-        // build_window_scene only touches pw.scene (and non-GPU fields).
-        let parallel_t0 = web_time::Instant::now();
-        // Single window (the common case): build inline. Spawning an OS thread
-        // per frame via thread::scope costs ~0.5-2ms on Windows for the spawn+
-        // join alone — pure overhead when there's only one scene to build and
-        // nothing to parallelize against. Sub-scenes measure ~1.2ms total, so a
-        // 6-8ms `total_scene_us` was almost entirely this spawn/join. Only fan
-        // out to threads when there are 2+ windows to build concurrently.
-        if window_refs.len() <= 1 {
-            if let Some(pw) = window_refs.first_mut() {
-                // Return value (per-window scene_us) is ignored — total_scene_us
-                // is overwritten with parallel_t0 wall-clock below either way.
-                let _ = build_window_scene(pw, frame_time);
-            }
-        } else {
-            std::thread::scope(|s| {
-                let mut handles = Vec::with_capacity(window_refs.len());
-                for pw in window_refs.iter_mut() {
-                    let pw_addr: usize = (*pw) as *mut PerWindowState as usize;
-                    let h = s.spawn(move || {
-                        // SAFETY: pw_addr is the unique address of a live
-                        // PerWindowState; no other thread holds a reference to it.
-                        // std::thread::scope guarantees join before scope exits.
-                        let pw_ref: &mut PerWindowState =
-                            unsafe { &mut *(pw_addr as *mut PerWindowState) };
-                        build_window_scene(pw_ref, frame_time)
-                    });
-                    handles.push(h);
-                }
-                for h in handles {
-                    if let Ok(s_us) = h.join() {
-                        if s_us > total_scene_us { total_scene_us = s_us; }
-                    }
-                }
-            });
-        }
-        // Overwrite scene timing with wall-clock of the whole build phase.
-        total_scene_us = parallel_t0.elapsed().as_micros() as u64;
-
-        // Cache timing values so the next frame's populate block can display them.
-        self.cached_scene_us = total_scene_us;
-        self.cached_gpu_us = total_gpu_us;
-        self.cached_gpu_wait_us = gpu_wait_us;
 
         // ── Scene-build spike log ────────────────────────────────────────────
         // The scene-build (CPU) phase occasionally explodes to 14-20ms with no
@@ -8860,7 +8436,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                     .next()
                     .map(|pw| (pw.chart.diag_queue_len, pw.chart.diag_mini_ticker))
                     .unwrap_or((0, 0));
-                let (ob_panel_us, tr_panel_us, bar_apply_us, ob_ev, tr_ev, composite_us) =
+                let (ob_panel_us, tr_panel_us, bar_apply_us, ob_ev, tr_ev) =
                     self.windows.values()
                     .next()
                     .map(|pw| (
@@ -8869,11 +8445,10 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                         pw.chart.last_bar_apply_us,
                         pw.chart.last_ob_event_count,
                         pw.chart.last_trade_event_count,
-                        pw.chart.last_composite_us,
                     ))
-                    .unwrap_or((0, 0, 0, 0, 0, 0));
+                    .unwrap_or((0, 0, 0, 0, 0));
                 debug!(
-                    "[PERF] Frame {} total={:.1}ms atw={:.1}ms dt[min={:.1} max={:.1} n={}] ema_fps={:.0} | tick_app={:.1}ms drains={:.1}ms persist={:.1}ms sync={:.1}ms tick={:.1}ms perf_pop={:.1}ms agent={:.1}ms render={:.1}ms (scene={:.1}ms gpu={:.1}ms[rtex={:.1} pres={:.1}] gpu_wait={:.1}ms) | breakdown: chart={:.1}ms tb={:.1}ms side={:.1}ms setup={:.1}ms | tick-detail: obpanel={}us(n={}) trpanel={}us(n={}) barapply={}us composite={}us | LEAK[queue={} ticker={}]",
+                    "[PERF] Frame {} total={:.1}ms atw={:.1}ms dt[min={:.1} max={:.1} n={}] ema_fps={:.0} | tick_app={:.1}ms drains={:.1}ms persist={:.1}ms sync={:.1}ms tick={:.1}ms perf_pop={:.1}ms agent={:.1}ms render={:.1}ms (scene={:.1}ms gpu={:.1}ms[rtex={:.1} pres={:.1}]) | breakdown: chart={:.1}ms tb={:.1}ms side={:.1}ms setup={:.1}ms | tick-detail: obpanel={}us(n={}) trpanel={}us(n={}) barapply={}us | LEAK[queue={} ticker={}]",
                     self.frame_count,
                     total as f64 / 1000.0,
                     self.cached_about_to_wait_us as f64 / 1000.0,
@@ -8890,10 +8465,9 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                     _t7.duration_since(_t6).as_micros() as f64 / 1000.0,
                     _t8.duration_since(_t7).as_micros() as f64 / 1000.0,
                     total_scene_us as f64 / 1000.0,
-                    total_gpu_us as f64 / 1000.0,
+                    self.cached_gpu_us as f64 / 1000.0,
                     self.cached_render_tex_us as f64 / 1000.0,
                     self.cached_present_us as f64 / 1000.0,
-                    self.cached_gpu_wait_us as f64 / 1000.0,
                     chart_us as f64 / 1000.0,
                     toolbar_us as f64 / 1000.0,
                     sidebar_us as f64 / 1000.0,
@@ -8901,7 +8475,6 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                     ob_panel_us, ob_ev,
                     tr_panel_us, tr_ev,
                     bar_apply_us,
-                    composite_us,
                     q_len,
                     n_ticker,
                 );
@@ -8943,7 +8516,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // keeps spinning. Previously this was gated on
             // `(promote_pending || awaiting_first_live_frame)` — both can
             // flip false briefly in the window between finish_promote
-            // returning and the first chart_dirty rebuild, freezing the
+            // returning and the first frame that paints live content, freezing
             // spinner on its last drawn angle for that interval.
             let spinner_up = pw.spinner_start.is_some();
             let per_chart_loading = !pw.chart.last_loading_spinners.is_empty();
@@ -8973,11 +8546,6 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                 // no visible change (clock popup's third checkbox, owner ask
                 // 2026-09-02).
                 && pw.chart.core.user().profile().ui.clock_glitch_enabled;
-            if clock_hovered {
-                // The glitch is painted by the toolbar pass, so the chart
-                // alone being clean is not enough to skip it.
-                pw.toolbar_dirty = true;
-            }
             // One-shot magic-hat animation on the right toolbar's "agents"
             // button (owner ruling 2026-09-10: tab open/close, nothing
             // loops, nothing redraws while idle). Same time-boxed pulse
@@ -8993,22 +8561,12 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                 .mascot_anim
                 .map(|anim| anim.is_live())
                 .unwrap_or(false);
-            if mascot_animating {
-                // The hat is painted by the toolbar pass too.
-                pw.toolbar_dirty = true;
-            }
             // Modal wheel-scroll ease (owner ask 2026-09-23: "сделать скролл
             // колёсиком менее чувствительным") — same time-boxed-pulse shape
             // as the two flags above: keep redrawing only while some modal's
             // `ScrollState` is still catching up to its wheel target, then
-            // let it settle on its own (`ScrollState::is_animating`). Modals
-            // are painted by the chart-content pass (`chart_dirty`), not the
-            // toolbar or overlay passes — see scene_builder.rs's "Chart
-            // content (chart panels, modals)" comment.
+            // let it settle on its own (`ScrollState::is_animating`).
             let modal_scroll_animating = mlc_app::scroll_dispatch::any_modal_scroll_animating(&pw.chart);
-            if modal_scroll_animating {
-                pw.chart_dirty = true;
-            }
             if spinner_up || per_chart_loading || cold_apply_stashed || clock_hovered || mascot_animating
                 || modal_scroll_animating
             {

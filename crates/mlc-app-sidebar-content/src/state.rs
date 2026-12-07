@@ -663,6 +663,10 @@ impl ChatSelection {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RenderBackend {
+    UrxWgpu,
+    UrxCpu,
+    // The vello family: kept so an old `device_settings.json` still loads. A
+    // native shell maps them onto the URX pair and never selects them.
     VelloGpu,
     InstancedWgpu,
     VelloCpu,
@@ -676,6 +680,8 @@ impl RenderBackend {
     /// Human-readable label for this backend.
     pub fn label(&self) -> &'static str {
         match self {
+            Self::UrxWgpu => "URX GPU",
+            Self::UrxCpu => "URX CPU",
             Self::VelloGpu => "Vello GPU",
             Self::InstancedWgpu => "Instanced wGPU",
             Self::VelloCpu => "Vello CPU",
@@ -687,16 +693,14 @@ impl RenderBackend {
 
     /// Returns a slice of all available backends in cycle order.
     ///
-    /// For the OSS release only `VelloGpu` and `VelloCpu` are exposed —
-    /// `TinySkia` crashes with multiple windows, `VelloHybrid` panics
-    /// inside `vello_hybrid 0.0.7` on small scenes, and `InstancedWgpu`
-    /// is incomplete after the uzor 1.3 migration. The enum variants
-    /// stay for serde compatibility with old `device_settings.json`
-    /// files but never appear in the UI selector.
+    /// The native shell renders through the uzor render hub, URX family: one
+    /// GPU backend and one CPU backend, as before the move. The vello
+    /// variants stay for serde compatibility with old `device_settings.json`
+    /// files and never appear in the UI selector.
     pub fn all() -> &'static [Self] {
         &[
-            Self::VelloGpu,
-            Self::VelloCpu,
+            Self::UrxWgpu,
+            Self::UrxCpu,
         ]
     }
 }
@@ -821,7 +825,7 @@ impl Default for PerformanceData {
             gpu_name: String::new(),
             gpu_driver: String::new(),
             perf_log_enabled: false,
-            render_backend: RenderBackend::VelloGpu,
+            render_backend: RenderBackend::UrxWgpu,
             scene_build_us: 0,
             gpu_render_us: 0,
             gpu_present_us: 0,

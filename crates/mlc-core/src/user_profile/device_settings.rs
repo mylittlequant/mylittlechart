@@ -15,6 +15,10 @@ use mlc_vault::global_storage;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RenderBackend {
+    UrxWgpu,
+    UrxCpu,
+    // The vello family: kept so an old `device_settings.json` still loads. A
+    // native shell maps them onto the URX pair and never selects them.
     VelloGpu,
     InstancedWgpu,
     VelloCpu,

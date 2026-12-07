@@ -8,7 +8,8 @@
 //!
 //! # Design note
 //!
-//! The pattern mirrors `mlc-app-render-context-tiny-skia` and `mlc-app-render-context-vello-cpu`.
+//! The pattern mirrors `mlc-app-render-context`, the native shell's context over the
+//! render hub's paint target.
 //! The only wasm-specific part is using `CanvasRenderingContext2d` as the
 //! underlying surface instead of a CPU pixmap.
 

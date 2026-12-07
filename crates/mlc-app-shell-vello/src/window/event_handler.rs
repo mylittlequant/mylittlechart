@@ -5,7 +5,7 @@
 //! After process_event, copies DispatchOut fields back into PerWindowState
 //! so the rest of main.rs (about_to_wait) continues to work unchanged.
 
-use crate::{screenshot, App};
+use crate::App;
 use winit::{
     event::{ElementState, MouseButton, WindowEvent},
     event_loop::ActiveEventLoop,
@@ -41,19 +41,14 @@ impl App<'_> {
             self.last_focused = Some(id);
         }
 
-        if let WindowEvent::Resized(_) = event {
-            self.wait_for_gpu_frame();
-        }
-
         let Some(pw) = self.windows.get_mut(&id) else { return; };
 
-        // ── GPU resize (must happen before process_event) ─────────────────
+        // ── Surface resize (must happen before process_event) ─────────────
         if let WindowEvent::Resized(size) = event {
             if size.width > 0 && size.height > 0 {
-                self.render_cx
-                    .resize_surface(&mut pw.surface, size.width, size.height);
-                let device = &self.render_cx.devices[pw.surface.dev_id].device;
-                screenshot::add_copy_src_to_target_texture(&mut pw.surface, device);
+                if let Some(render) = pw.render.as_mut() {
+                    render.resize_surface(size.width, size.height);
+                }
                 // Telemetry's screen_width/screen_height — last-resized window
                 // wins, same "one deterministic value across N windows" choice
                 // already made for other single-scalar snapshots (see App::telemetry).
@@ -169,8 +164,8 @@ impl App<'_> {
         // ── Call process_event via VelloPlatform ──────────────────────────
         // NOTE: dispatch reads `chrome_st.tabs.get(idx)` to translate
         // `ChromeHit::Tab(idx)` into a `chart.load_preset(&tab_id)` call.
-        // Tabs are synced from `chart.panel_app.open_tabs` in
-        // `render/scene_builder.rs:93` directly into `pw.chrome_state.tabs`
+        // Tabs are synced from `chart.panel_app.open_tabs` in the frame's
+        // paint (`render/paint.rs`) directly into `pw.chrome_state.tabs`
         // (the legacy field). The carve-out commit (f5517a58) introduced a
         // parallel `pw.shell_chrome` and pointed dispatch at it without
         // updating scene_builder to write into the new field — so
@@ -181,10 +176,14 @@ impl App<'_> {
         // and update_tooltip already use. `pw.shell_chrome` is now a dead
         // duplicate; left in place to keep this fix minimal.
         let platform = VelloPlatform { window: &pw.window };
+        // The input shell raises its dirty flags on every event; a native
+        // frame is painted whole whenever it is asked for, so they are
+        // collected and dropped.
+        let mut dirty = mlc_app_input_shell::DirtyFlags::default();
         mlc_app_input_shell::process_event(
             &mut pw.shell_input,
             &mut pw.chrome_state,
-            &mut pw.shell_dirty,
+            &mut dirty,
             &mut pw.chart,
             &platform,
             shell_event,
@@ -220,13 +219,6 @@ impl App<'_> {
             pw.restart_requested = true;
         }
 
-        // ── Sync shell_dirty → PerWindowState dirty flags ─────────────────
-        // Additive: dirty flags from shell_dirty propagate to pw, never clear.
-        if pw.shell_dirty.chart_dirty         { pw.chart_dirty         = true; pw.shell_dirty.chart_dirty         = false; }
-        if pw.shell_dirty.toolbar_dirty       { pw.toolbar_dirty       = true; pw.shell_dirty.toolbar_dirty       = false; }
-        if pw.shell_dirty.sidebar_dirty_scene { pw.sidebar_dirty_scene = true; pw.shell_dirty.sidebar_dirty_scene = false; }
-        if pw.shell_dirty.overlay_dirty       { pw.overlay_dirty       = true; pw.shell_dirty.overlay_dirty       = false; }
-
         // ── Sync shell_input → PerWindowState fields ──────────────────────
         pw.last_mouse_pos         = pw.shell_input.last_mouse_pos;
         pw.mouse_pressed          = pw.shell_input.mouse_pressed;
@@ -234,7 +226,6 @@ impl App<'_> {
         pw.drag_start_pos         = pw.shell_input.drag_start_pos;
         pw.last_click             = pw.shell_input.last_click;
         pw.drawing_capture        = pw.shell_input.drawing_capture;
-        pw.last_sidebar_hover_row = pw.shell_input.last_sidebar_hover_row;
         pw.was_minimized          = pw.shell_input.was_minimized;
         pw.skeleton               = pw.shell_input.skeleton;
         // NO `shell_chrome -> chrome_state` mirror here. `process_event` now

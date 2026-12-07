@@ -1,8 +1,11 @@
 //! Screenshot capture, PNG encoding, and timestamp filename helpers.
 
-use tracing::{error, warn};
+use mlc_core::state::toolbar_state::ScreenshotDestination;
+use tracing::{error, info, warn};
 use vello::util::RenderSurface;
 use vello::wgpu;
+
+use crate::{chrome, PerWindowState};
 
 /// Get current time as milliseconds since Unix epoch
 pub(crate) fn now_ms() -> u64 {
@@ -73,34 +76,164 @@ pub(crate) fn is_leap_year(year: u64) -> bool {
     (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400)
 }
 
-/// Recreate `surface.target_texture` with `COPY_SRC` and `RENDER_ATTACHMENT` added to the usage flags.
+/// The chart's content rect of the frame just submitted, as a crop in texture
+/// pixels: the chart paints below the chrome strip.
+fn chart_crop(pw: &PerWindowState) -> (u32, u32, u32, u32) {
+    let (cx, cy, cw, ch) = pw.chart.screenshot_rect();
+    (cx, cy + chrome::CHROME_HEIGHT as u32, cw, ch)
+}
+
+/// Take every screenshot this frame owes, read from the frame just submitted.
 ///
-/// Vello's `create_targets` only sets `STORAGE_BINDING | TEXTURE_BINDING`.
-/// Without `COPY_SRC`, `copy_texture_to_buffer` fails; without `RENDER_ATTACHMENT`, the instanced wgpu backend cannot use the texture as a render target.
-/// Since all fields on `RenderSurface` are `pub`, we can drop and replace the
-/// texture in-place.  The view must be recreated from the new texture.
-pub(crate) fn add_copy_src_to_target_texture(surface: &mut RenderSurface<'_>, device: &wgpu::Device) {
-    let old = &surface.target_texture;
-    let size = old.size();
+/// Three callers share the one readback: the user's (destination chosen by
+/// the camera button's dropdown), the alert deliveries, and the agent API
+/// requests. Each gets the chart's content rect. A window without a GPU
+/// surface — presented in software on a machine with no GPU device — has
+/// nothing to read; the requests are then answered with a failure, and the
+/// user's with a log line, so none of them waits for a later frame.
+pub(crate) fn capture_pending(pw: &mut PerWindowState, render: &uzor_render_hub::WindowRenderState) {
+    let Some((device, queue, surface)) = render.gpu_handles() else {
+        if pw.screenshot_pending || pw.chart.pending_alert_screenshot || !pw.pending_agent_screenshots.is_empty() {
+            error!("[Screenshot] Capture failed: the window has no GPU surface to read");
+            pw.screenshot_pending = false;
+            pw.chart.pending_alert_screenshot = false;
+            for (_, tx) in std::mem::take(&mut pw.pending_agent_screenshots) {
+                let _ = tx.send(Err("screenshot capture failed: no GPU surface".to_string()));
+            }
+        }
+        return;
+    };
 
-    let new_texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("target_texture_with_copy_src"),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::STORAGE_BINDING
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC
-            | wgpu::TextureUsages::COPY_DST
-            | wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
+    if pw.screenshot_pending {
+        pw.screenshot_pending = false;
+        // Destination chosen via the camera button's dropdown (screenshot-
+        // destination arc) — clipboard / file / share-link stub. Alert and
+        // agent capture paths below are NOT gated by this.
+        let destination = pw.chart.panel_app.toolbar_state.screenshot_destination;
+        match capture_screenshot(device, queue, surface, Some(chart_crop(pw))) {
+            Some((pixels, img_width, img_height)) => {
+                if matches!(destination, ScreenshotDestination::Clipboard | ScreenshotDestination::ShareLink) {
+                    match arboard::Clipboard::new() {
+                        Ok(mut clipboard) => {
+                            let img = arboard::ImageData {
+                                width: img_width as usize,
+                                height: img_height as usize,
+                                bytes: std::borrow::Cow::Borrowed(&pixels),
+                            };
+                            if let Err(e) = clipboard.set_image(img) {
+                                error!("[Screenshot] Clipboard error: {e}");
+                            } else {
+                                info!("[Screenshot] Copied to clipboard");
+                            }
+                        }
+                        Err(e) => error!("[Screenshot] Failed to open clipboard: {e}"),
+                    }
+                }
+                if destination == ScreenshotDestination::DownloadFile {
+                    if let Some(png_bytes) = encode_png(&pixels, img_width, img_height) {
+                        let filename = format!("screenshot_{}.png", timestamp_for_filename());
+                        let path = screenshot_save_dir().join(&filename);
+                        match std::fs::write(&path, &png_bytes) {
+                            Ok(_) => info!("[Screenshot] Saved {} bytes to: {}", png_bytes.len(), path.display()),
+                            Err(e) => error!("[Screenshot] Failed to write file: {e}"),
+                        }
+                    }
+                }
+                if destination == ScreenshotDestination::ShareLink {
+                    if !pw.chart.panel_app.user_settings_state.account_signed_in {
+                        // Same-frame gating backstop (owner ruling
+                        // 2026-09-06): the dropdown row is hidden and the
+                        // click site refuses while signed out, but a stale
+                        // selection surviving a sign-out could still reach
+                        // here. The pixels already landed in the clipboard
+                        // (the `Clipboard | ShareLink` match above) — just
+                        // skip the upload.
+                        warn!("[share] screenshot upload skipped: account_signed_in=false");
+                    } else {
+                        // The clipboard already holds the pixels (the
+                        // `Clipboard | ShareLink` match above) — this is
+                        // the upload half: encode the same crop as PNG
+                        // bytes and hand them to `about_to_wait`, which
+                        // owns `UpdaterHandle` and sends
+                        // `UpdaterCommand::ShareScreenshot`. The clipboard
+                        // is overwritten with the public URL once that
+                        // upload succeeds (see `share_rx`'s apply block
+                        // there).
+                        let title = pw
+                            .chart
+                            .core
+                            .presets()
+                            .get(&pw.chart.panel_app.active_preset_id)
+                            .map(|p| p.name.clone())
+                            .filter(|n| !n.is_empty())
+                            .unwrap_or_else(|| "chart".to_string());
+                        match encode_png(&pixels, img_width, img_height) {
+                            Some(png_bytes) => pw.pending_share_screenshot = Some((title, png_bytes)),
+                            None => error!("[share] screenshot PNG encoding failed"),
+                        }
+                    }
+                }
+            }
+            None => error!("[Screenshot] Capture failed"),
+        }
+    }
 
-    let new_view = new_texture.create_view(&wgpu::TextureViewDescriptor::default());
-    surface.target_texture = new_texture;
-    surface.target_view = new_view;
+    // Alert screenshot capture — attach PNG bytes to pending delivery events.
+    if pw.chart.pending_alert_screenshot {
+        pw.chart.pending_alert_screenshot = false;
+        if !pw.chart.pending_delivery_events.is_empty() {
+            match capture_screenshot(device, queue, surface, Some(chart_crop(pw))) {
+                Some((pixels, img_width, img_height)) => {
+                    match encode_png(&pixels, img_width, img_height) {
+                        Some(png_bytes) => {
+                            info!(
+                                "[AlertScreenshot] Captured {}x{} PNG ({} bytes) for {} alert(s)",
+                                img_width, img_height, png_bytes.len(),
+                                pw.chart.pending_delivery_events.len()
+                            );
+                            for event in pw.chart.pending_delivery_events.iter_mut() {
+                                event.screenshot = Some(png_bytes.clone());
+                            }
+                        }
+                        None => error!("[AlertScreenshot] PNG encoding failed"),
+                    }
+                }
+                None => error!("[AlertScreenshot] Capture failed"),
+            }
+        }
+    }
+
+    // Agent screenshot requests — respond to pending HTTP handler waiters.
+    if !pw.pending_agent_screenshots.is_empty() {
+        let agent_screenshots = std::mem::take(&mut pw.pending_agent_screenshots);
+        for (chart_id, tx) in agent_screenshots {
+            match capture_screenshot(device, queue, surface, Some(chart_crop(pw))) {
+                Some((pixels, w, h)) => {
+                    match encode_png(&pixels, w, h) {
+                        Some(png_bytes) => {
+                            info!(
+                                "[AgentScreenshot] Captured {}x{} PNG ({} bytes) for chart {}",
+                                w, h, png_bytes.len(), chart_id
+                            );
+                            let _ = tx.send(Ok(mlc_backend_shell_http::state::ScreenshotData {
+                                png_bytes,
+                                width: w,
+                                height: h,
+                            }));
+                        }
+                        None => {
+                            error!("[AgentScreenshot] PNG encoding failed for chart {}", chart_id);
+                            let _ = tx.send(Err("PNG encoding failed".to_string()));
+                        }
+                    }
+                }
+                None => {
+                    error!("[AgentScreenshot] Capture failed for chart {}", chart_id);
+                    let _ = tx.send(Err("screenshot capture failed".to_string()));
+                }
+            }
+        }
+    }
 }
 
 /// Perform a synchronous GPU readback of the render texture.
