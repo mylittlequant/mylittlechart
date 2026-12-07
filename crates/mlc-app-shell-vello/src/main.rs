@@ -894,6 +894,7 @@ async fn fetch_news_feed(
 // overlay renders. Mirrors `mlc-app-shell-web`'s own `map_forum_summary`/
 // `map_forum_thread` (`cloud_session.rs`) field-for-field.
 
+#[cfg(feature = "cloud")]
 fn map_forum_summary_native(
     s: &mlc_updater::ForumThreadSummary,
 ) -> mlc_app_layout::ui::modal_settings::CloudForumThreadSummary {
@@ -909,6 +910,7 @@ fn map_forum_summary_native(
     }
 }
 
+#[cfg(feature = "cloud")]
 fn map_forum_thread_native(
     t: &mlc_updater::ForumThread,
 ) -> mlc_app_layout::ui::modal_settings::CloudForumThread {
@@ -1533,7 +1535,10 @@ impl App<'_> {
             // opt-out update channel is legacy — someone who does not want
             // updates does not install the app. Deliberately NOT wired to the
             // profile's `cloud_enabled`, which governs cloud sync.
-            true,
+            //
+            // The site is retired for good (owner, 2026-12-07): the updater
+            // runs standalone and makes no HTTP to it at all.
+            false,
             // Cloud sync is no longer a flag this shell gets to set. It
             // follows the account: no OAuth, no cloud; OAuth, cloud; paid
             // account, more room on the server (owner's ruling 2026-09-02).
@@ -7676,8 +7681,6 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                 // tab, not the login overlay) — NOT `cfg(feature =
                 // "cloud")`-gated, same as `nick_status` below.
                 if let Some(status) = redeem_status.as_ref() {
-                    use mlc_app_layout::ui::modal_settings::RedeemStatus;
-                    let redeemed = matches!(status, RedeemStatus::Redeemed { .. });
                     pw.chart.panel_app.user_settings_state.redeem_status = status.clone();
                     // Redeeming changes the ladder's `paid` class too (owner
                     // ask 2026-09-23: "refresh the tier/role line ...
@@ -7689,8 +7692,11 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                     // `RedeemCode` handler re-polls them immediately on
                     // success.
                     #[cfg(feature = "cloud")]
-                    if redeemed {
-                        pw.chart.panel_app.community_state.forum2.invalidate_me();
+                    {
+                        use mlc_app_layout::ui::modal_settings::RedeemStatus;
+                        if matches!(status, RedeemStatus::Redeemed { .. }) {
+                            pw.chart.panel_app.community_state.forum2.invalidate_me();
+                        }
                     }
                     pw.overlay_dirty = true;
                     pw.window.request_redraw();
