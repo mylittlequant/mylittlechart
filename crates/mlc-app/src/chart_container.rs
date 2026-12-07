@@ -2082,6 +2082,10 @@ impl ChartContainer {
         self.viewport.view_start = 0.0;
         self.pending_symbol_load = true;
         self.derived_series_stamp = None;
+        // A new load must not inherit the previous instrument's error.
+        // On an onion page that leftover sentence would let the kline
+        // socket paint the next symbol before its own REST returns.
+        self.data_error = None;
     }
 
     /// Same reset as [`begin_fresh_load`] but does NOT set
@@ -2096,6 +2100,7 @@ impl ChartContainer {
         self.viewport.bar_count = 0;
         self.viewport.view_start = 0.0;
         self.derived_series_stamp = None;
+        self.data_error = None;
     }
 
     /// Seed a fresh-load reconcile: force `ScaleMode::Auto` (the global

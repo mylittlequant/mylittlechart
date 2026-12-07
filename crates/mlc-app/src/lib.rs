@@ -340,6 +340,40 @@ pub fn account_type_to_label(at: digdigdig3::AccountType) -> &'static str {
     mlc_backend_data_bridge::account_type_from_dig3(at).as_label()
 }
 
+/// Instrument a profile with no saved chart opens on.
+///
+/// Clearnet stays Binance BTCUSDT spot. An onion page opens on Bybit
+/// BTCUSDT futures (cross): Binance REST does not answer over Tor, so that
+/// chart must not be the first paint. A saved preset is not rewritten.
+pub(crate) fn fresh_chart_seed(page_onion: bool) -> (digdigdig3::ExchangeId, &'static str, digdigdig3::AccountType) {
+    if page_onion {
+        (digdigdig3::ExchangeId::Bybit, "BTCUSDT", digdigdig3::AccountType::FuturesCross)
+    } else {
+        (digdigdig3::ExchangeId::Binance, "BTCUSDT", digdigdig3::AccountType::Spot)
+    }
+}
+
+#[cfg(test)]
+mod fresh_chart_seed_tests {
+    use super::{account_type_to_label, fresh_chart_seed};
+
+    #[test]
+    fn onion_lands_on_bybit_futures_clearnet_stays_binance_spot() {
+        let (ex, sym, at) = fresh_chart_seed(false);
+        assert_eq!(ex, digdigdig3::ExchangeId::Binance);
+        assert_eq!(sym, "BTCUSDT");
+        assert_eq!(at, digdigdig3::AccountType::Spot);
+        assert_eq!(account_type_to_label(at), "S");
+
+        let (ex, sym, at) = fresh_chart_seed(true);
+        assert_eq!(ex, digdigdig3::ExchangeId::Bybit);
+        assert_eq!(sym, "BTCUSDT");
+        assert_eq!(at, digdigdig3::AccountType::FuturesCross);
+        assert_eq!(account_type_to_label(at), "F");
+        assert_eq!(ex.as_str(), "bybit");
+    }
+}
+
 // =============================================================================
 // Timeframe parsing
 // =============================================================================
@@ -3908,13 +3942,17 @@ impl ChartApp {
             app.needs_initial_viewport_fit = true;
             // Preset restored successfully.
         } else {
-            // ── Fresh state — Binance default ──────────────────────────────
+            // Fresh profile. Clearnet stays Binance spot. Onion lands on
+            // Bybit futures so the broken Binance REST chart is not the
+            // first paint. A saved preset took the branch above.
             let bar_count = app.core.user().profile().domain.bar_count as usize;
+            let (seed_exchange, seed_symbol, seed_account) =
+                fresh_chart_seed(mlc_backend_data_bridge::page_is_onion());
             app.seed_default_chart(
-                digdigdig3::ExchangeId::Binance,
-                "BTCUSDT",
+                seed_exchange,
+                seed_symbol,
                 mlc_core::state::Timeframe::h1(),
-                digdigdig3::AccountType::Spot,
+                seed_account,
                 bar_count,
             );
         }
@@ -4188,13 +4226,16 @@ impl ChartApp {
         app.panel_app.open_tabs = vec![untitled_id.clone()];
         app.panel_app.active_preset_id = untitled_id;
 
-        // Seed active window with Binance/BTCUSDT/1H defaults.
+        // Seed active window. Clearnet: Binance/BTCUSDT/spot/1H.
+        // Onion: Bybit/BTCUSDT/futures/1H.
         let bar_count = app.core.user().profile().domain.bar_count as usize;
+        let (seed_exchange, seed_symbol, seed_account) =
+            fresh_chart_seed(mlc_backend_data_bridge::page_is_onion());
         app.seed_default_chart(
-            digdigdig3::ExchangeId::Binance,
-            "BTCUSDT",
+            seed_exchange,
+            seed_symbol,
             mlc_core::state::Timeframe::h1(),
-            digdigdig3::AccountType::Spot,
+            seed_account,
             bar_count,
         );
 
@@ -5143,13 +5184,21 @@ impl ChartApp {
             } else {
                 // Fresh state — seeded from the preset this window couldn't
                 // claim (new_window_seed, computed above) so a spawned
-                // window opens on the same instrument as its source window;
-                // Binance/BTCUSDT/1h/Spot when there is no such preset
-                // (genuinely fresh profile).
+                // window opens on the same instrument as its source window.
+                // No such preset (genuinely fresh profile): clearnet is
+                // Binance/BTCUSDT/1h/Spot, an onion page is
+                // Bybit/BTCUSDT/1h/futures. A saved chart is the branch above.
                 let _t_nw_fresh = web_time::Instant::now();
                 let (seed_symbol, seed_exchange_name, seed_account_type_label, seed_timeframe) =
                     new_window_seed.clone().unwrap_or_else(|| {
-                        ("BTCUSDT".to_string(), exchange_name.clone(), "S".to_string(), mlc_core::state::Timeframe::h1())
+                        let (exchange_id, symbol, account_type) =
+                            fresh_chart_seed(mlc_backend_data_bridge::page_is_onion());
+                        (
+                            symbol.to_string(),
+                            exchange_id.as_str().to_string(),
+                            account_type_to_label(account_type).to_string(),
+                            mlc_core::state::Timeframe::h1(),
+                        )
                     });
                 let seed_exchange_id = digdigdig3::ExchangeId::from_str(&seed_exchange_name)
                     .unwrap_or(digdigdig3::ExchangeId::Binance);

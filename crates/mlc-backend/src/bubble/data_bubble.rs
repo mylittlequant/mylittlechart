@@ -232,6 +232,12 @@ pub struct DataBubble {
     /// [`BarsSource`] for the ownership contract.
     pub bars: Vec<mlc_core::Bar>,
 
+    /// Onion page, REST already failed, series was empty. The display
+    /// series is then the kline socket: each `BarUpdate` upserts here.
+    /// `replace_bars` / `clear_bars` clear it so a later REST page owns
+    /// the series again. Runtime-only. Not persisted. A clone starts unarmed.
+    pub ws_kline_display: bool,
+
     /// Who owns writes into `bars` right now (single-writer contract).
     ///
     /// Footprint is one chart type whose own derived pipeline
@@ -540,6 +546,7 @@ impl DataBubble {
             prev_close_price: None,
             connection_status: ConnectionStatus::default(),
             bars: Vec::new(),
+            ws_kline_display: false,
             bars_source: BarsSource::default(),
             bars_generation: mlc_core::chart_type::BarsGeneration::NONE,
             footprint_bars: None,
@@ -595,16 +602,40 @@ impl DataBubble {
     /// generation N" (see [`mlc_core::chart_type::BarsGeneration`]'s doc
     /// comment).
     pub fn replace_bars(&mut self, bars: Vec<mlc_core::Bar>) {
+        self.ws_kline_display = false;
         self.bars = bars;
         self.bump_bars_generation();
     }
     pub fn append_bar(&mut self, bar: mlc_core::Bar) { self.bars.push(bar); }
+
+    /// Upsert one kline-socket bar into the display series and arm
+    /// [`Self::ws_kline_display`]. Same open time replaces the last bar.
+    /// A newer open time appends. Returns whether a new bar was appended.
+    pub fn upsert_ws_kline(&mut self, bar: mlc_core::Bar) -> bool {
+        self.ws_kline_display = true;
+        let id = Self::kline_bar_identity(bar);
+        if let Some(last) = self.bars.last_mut() {
+            if Self::kline_bar_identity(*last) == id {
+                *last = bar;
+                return false;
+            }
+        }
+        self.bars.push(bar);
+        true
+    }
+
+    /// Same open-time identity `fold_on_live_1m` uses: the source
+    /// millisecond stamp when the bar has one, otherwise the second stamp.
+    fn kline_bar_identity(bar: mlc_core::Bar) -> i64 {
+        if bar.derived_ts_ms != 0 { bar.derived_ts_ms } else { bar.timestamp }
+    }
     pub fn last_bar_mut(&mut self) -> Option<&mut mlc_core::Bar> { self.bars.last_mut() }
     /// Clear `bars` and bump [`Self::bars_generation`] — a chart-type
     /// switch's `clear_slot_*` always precedes the NEXT type's install, so
     /// the stale generation left over from the OLD type must not survive
     /// to be mistaken for the new one.
     pub fn clear_bars(&mut self) {
+        self.ws_kline_display = false;
         self.bars.clear();
         self.bump_bars_generation();
     }
@@ -1045,6 +1076,7 @@ impl Clone for DataBubble {
             connection_status: self.connection_status,
             // === Per-Kind storage (Phase X0) ===
             bars: self.bars.clone(),
+            ws_kline_display: false,
             bars_source: self.bars_source,
             bars_generation: self.bars_generation,
             footprint_bars: self.footprint_bars.clone(),
@@ -1112,6 +1144,36 @@ mod refold_debounce_tests {
         let mut store = crate::bubble::BubbleStore::new();
         let bid = store.create_bubble("BTCUSDT".to_string(), Timeframe::m1());
         store.bubble(bid).cloned().expect("just-created bubble")
+    }
+
+    #[test]
+    fn upsert_ws_kline_replaces_same_open_and_appends_the_next() {
+        let mut b = bubble();
+        let a = mlc_core::Bar {
+            timestamp: 100,
+            derived_ts_ms: 100_000,
+            open: 1.0,
+            high: 2.0,
+            low: 0.5,
+            close: 1.5,
+            volume: 3.0,
+        };
+        assert!(b.upsert_ws_kline(a));
+        assert!(b.ws_kline_display);
+        assert_eq!(b.bars.len(), 1);
+        let a2 = mlc_core::Bar { close: 1.7, ..a };
+        assert!(!b.upsert_ws_kline(a2), "same open time replaces");
+        assert_eq!(b.bars.len(), 1);
+        assert_eq!(b.bars[0].close, 1.7);
+        let next = mlc_core::Bar { timestamp: 160, derived_ts_ms: 160_000, close: 9.0, ..a };
+        assert!(b.upsert_ws_kline(next));
+        assert_eq!(b.bars.len(), 2);
+        b.replace_bars(vec![a]);
+        assert!(!b.ws_kline_display, "a REST page takes the series back");
+        b.upsert_ws_kline(a);
+        b.clear_bars();
+        assert!(!b.ws_kline_display);
+        assert!(b.bars.is_empty());
     }
 
     #[test]

@@ -22,12 +22,9 @@ uuid = { version = "1", features = ["v4"] }
 rand.workspace = true
 
 # mli (mylittleindicators) — Elliott hard-rule vocabulary (`ewa::rules` +
-# `ewa::primitives`), pinned exactly as `mlc-backend-indicator-engine`
-# already pins it. Already in this workspace's graph through that crate and
-# the root `[patch]` resolves it to the local path, so this adds no new
-# build surface (verified on the wasm32 shell target, see
-# `elliott/guard.rs`'s own module doc).
-mli = { version = "0.2.0", package = "mylittleindicators" }
+# `ewa::primitives`), same crates.io pin as `mlc-backend-indicator-engine`.
+# Registry 0.2.0. No path patch.
+mli = { version = "=0.2.0", package = "mylittleindicators" }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # Browser RNG source so uuid::v4() and getrandom-based crates compile.

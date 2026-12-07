@@ -63,7 +63,7 @@ ed25519-dalek = { version = "2", features = ["std"] }
 base64 = "0.22"
 
 [workspace.package]
-version = "0.5.656"
+version = "0.5.663"
 edition = "2021"
 license = "BUSL-1.1"
 
@@ -79,11 +79,11 @@ strip = "none"
 opt-level = 2
 
 [patch.crates-io]
-# uzor comes from crates.io. Published tip is 1.5.3 (owner 2026-10-03:
-# do not path-patch the local tree; its 1.6.0-dev label is not a release).
+# uzor comes from crates.io. Pins below are "=1.5.3".
+# Do not path-patch a second local tree.
 # Pins below are "=1.5.3".
 # Local dig3 path build. Pins stay at the published
-# 0.3.25; the patch resolves them to the working tree so in-flight dig3
+# 0.3.32; the patch resolves them to the working tree so in-flight dig3
 # fixes are picked up without a publish round-trip. Keep pins == published
 # dig3 version on every bump; all three crates patched together so the
 # graph resolves one consistent version.

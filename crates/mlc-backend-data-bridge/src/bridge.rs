@@ -777,6 +777,20 @@ pub struct DataBridge {
     runtime_handle: tokio::runtime::Handle,
 }
 
+/// dig3's onion sentence, wherever a station wrapper buried it.
+///
+/// `fetch_history` stores it as `StationError::Core`, whose Display is
+/// `core error: get_klines failed: <sentence>`. Equality against the bare
+/// sentence misses that. The chart paints the sentence alone.
+fn onion_sentence_if_present(text: &str) -> Option<&'static str> {
+    let sentence = digdigdig3::core::onion::SENTENCE;
+    if text.contains(sentence) {
+        Some(sentence)
+    } else {
+        None
+    }
+}
+
 impl DataBridge {
     /// Create a new bridge.
     ///
@@ -1521,12 +1535,16 @@ impl DataBridge {
             );
             // Successes already streamed via the connector-events forwarder.
             for (eid, err) in report.failed {
+                let message = match onion_sentence_if_present(&err) {
+                    Some(sentence) => sentence.to_string(),
+                    None => format!("warmup failed: {}", err),
+                };
                 let _ = tx.send(LiveUpdate::Error {
                     exchange_id: eid,
                     account_type: digdigdig3::AccountType::Spot,
                     symbol: String::new(),
                     timeframe: String::new(),
-                    message: format!("warmup failed: {}", err),
+                    message,
                 });
             }
         });
@@ -1594,6 +1612,12 @@ impl DataBridge {
     /// shorter.
     fn apply_cors_rest_override(&self, exchange_id: ExchangeId) {
         if cfg!(not(target_arch = "wasm32")) {
+            return;
+        }
+        // Onion entry stays on the visitor's own browser. The hosted proxy
+        // is a demo bucket, one rate limit for every user, and Tor traffic
+        // does not go through it.
+        if !crate::hosted_proxy_on_page(crate::page_is_onion()) {
             return;
         }
         // Same `CORS_BLOCKED_REST` test on DEV and prod (RE-MEASURED
@@ -1669,8 +1693,11 @@ impl DataBridge {
     /// `CORS_BLOCKED_REST` venue went through our server, anything else
     /// left the user's own browser.
     fn phase_a_fail_message(exchange_id: ExchangeId, err: &impl std::fmt::Display) -> String {
-        let via_our_server = Self::CORS_BLOCKED_REST.contains(&exchange_id);
         let text = err.to_string();
+        if let Some(sentence) = onion_sentence_if_present(&text) {
+            return sentence.to_string();
+        }
+        let via_our_server = Self::CORS_BLOCKED_REST.contains(&exchange_id);
 
         if Self::is_geo_block(&text) {
             return if via_our_server {
@@ -1795,12 +1822,16 @@ impl DataBridge {
                         "[Bridge] connect_public FAILED {:?} fails={} backoff_until_t={}ms: {}",
                         exchange_id, fails, next_at, e
                     );
+                    let message = match onion_sentence_if_present(&e.to_string()) {
+                        Some(sentence) => sentence.to_string(),
+                        None => format!("{e}"),
+                    };
                     let _ = tx.send(LiveUpdate::Error {
                         exchange_id,
                         account_type: digdigdig3::AccountType::Spot,
                         symbol: String::new(),
                         timeframe: String::new(),
-                        message: format!("{}", e),
+                        message,
                     });
                     // Connector init failed (error sent via channel).
                 }
@@ -5470,5 +5501,27 @@ mod cors_proxy_tests {
     fn upbit_and_bitstamp_go_through_the_proxy() {
         assert!(DataBridge::CORS_BLOCKED_REST.contains(&ExchangeId::Upbit));
         assert!(DataBridge::CORS_BLOCKED_REST.contains(&ExchangeId::Bitstamp));
+    }
+
+    #[test]
+    fn an_onion_page_does_not_use_the_hosted_proxy() {
+        assert!(!crate::hosted_proxy_on_page(true));
+        assert!(crate::hosted_proxy_on_page(false));
+    }
+
+    #[test]
+    fn an_onion_sentence_is_not_wrapped() {
+        let wrapped = "core error: get_klines failed: Does not work on onion. Switch to clearnet.";
+        assert_eq!(
+            DataBridge::phase_a_fail_message(ExchangeId::Binance, &wrapped),
+            digdigdig3::core::onion::SENTENCE
+        );
+        assert_eq!(
+            DataBridge::phase_a_fail_message(ExchangeId::KuCoin, &wrapped),
+            digdigdig3::core::onion::SENTENCE
+        );
+        let ordinary = DataBridge::phase_a_fail_message(ExchangeId::Binance, &"HTTP error: reset");
+        assert!(ordinary.contains("klines unavailable"));
+        assert!(!ordinary.contains(digdigdig3::core::onion::SENTENCE));
     }
 }

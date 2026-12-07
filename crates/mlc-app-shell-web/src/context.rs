@@ -26,33 +26,49 @@ use web_sys::{CanvasRenderingContext2d, OffscreenCanvas, OffscreenCanvasRenderin
 
 // ─── Blur scratch cache (2026-09-09, RSS-outside-every-counter fix) ───────────
 
-/// The cached scratch surface `blur_overlay_backdrop` snapshots into before
-/// blurring it back. Lives in a module-level [`thread_local!`] rather than on
-/// `Canvas2dChartRenderContext` because that render context is reconstructed
-/// fresh every frame (`lib.rs::render_frame`) — a field on `Self` would be
-/// dropped and recreated on the very next frame, which is the allocation this
-/// cache exists to eliminate. Wasm32 is single-threaded, so a `thread_local`
-/// is exactly one instance for the module's whole lifetime.
+/// Cached scratch pair `blur_overlay_backdrop` reuses. Lives in a
+/// module-level [`thread_local!`] rather than on `Canvas2dChartRenderContext`
+/// because that render context is reconstructed fresh every frame
+/// (`lib.rs::render_frame`) — a field on `Self` would be dropped and
+/// recreated on the very next frame, which is the allocation this cache
+/// exists to eliminate. Wasm32 is single-threaded, so a `thread_local` is
+/// exactly one instance for the module's whole lifetime.
+///
+/// `canvas` holds the sharp padded snapshot. `blurred` receives the filter.
+/// The main canvas only ever blits `blurred`, and only inside the caller's
+/// rect: a `filter: blur()` on the main context paints the kernel outside
+/// the destination (and past `clip()`), which is the halo around glass.
 struct BlurScratch {
     canvas: OffscreenCanvas,
     ctx: OffscreenCanvasRenderingContext2d,
+    blurred: OffscreenCanvas,
+    blurred_ctx: OffscreenCanvasRenderingContext2d,
 }
 
 thread_local! {
     static BLUR_SCRATCH: RefCell<Option<BlurScratch>> = RefCell::new(None);
 }
 
-/// Live pixel count (width × height) of the cached blur scratch surface, or
-/// `0` before it has ever been allocated. Feeds the `MLC_DEBUG.offscreen_px`
-/// counter (`lib.rs`) — the shell owns exactly one `OffscreenCanvas`, this
-/// cache, so its area is the whole answer.
+/// Live pixel count (width × height) of both cached blur scratch surfaces,
+/// or `0` before they have ever been allocated. Feeds the
+/// `MLC_DEBUG.offscreen_px` counter (`lib.rs`).
 pub(crate) fn blur_scratch_offscreen_px() -> u64 {
     BLUR_SCRATCH.with(|cell| {
         cell.borrow()
             .as_ref()
-            .map(|s| u64::from(s.canvas.width()) * u64::from(s.canvas.height()))
+            .map(|s| {
+                u64::from(s.canvas.width()) * u64::from(s.canvas.height())
+                    + u64::from(s.blurred.width()) * u64::from(s.blurred.height())
+            })
             .unwrap_or(0)
     })
+}
+
+fn new_offscreen_2d(w: u32, h: u32) -> Option<(OffscreenCanvas, OffscreenCanvasRenderingContext2d)> {
+    let canvas = OffscreenCanvas::new(w, h).ok()?;
+    let raw = canvas.get_context("2d").ok().flatten()?;
+    let ctx = raw.dyn_into().ok()?;
+    Some((canvas, ctx))
 }
 
 // ─── Coordinate-space parameters ──────────────────────────────────────────────
@@ -215,8 +231,16 @@ impl GradientPainter for Canvas2dChartRenderContext {
 
 impl UiEffectHelpers for Canvas2dChartRenderContext {
     /// Overlay-only: snapshot the chart already painted under this rect and
-    /// blit it back with `filter: blur`. `draw_blur_background` stays a
-    /// no-op so pane/scale/toolbar callers do not soap the chart.
+    /// blit a blurred copy back inside the rect. `draw_blur_background`
+    /// stays a no-op so pane/scale/toolbar callers do not soap the chart.
+    ///
+    /// The filter runs on `blurred`, not on the main context. The main
+    /// context is scaled by `devicePixelRatio`, so `blur(6px)` there is 6
+    /// CSS pixels and also escapes `clip()` — that escape is the frame
+    /// around every glass object. The padded snapshot still feeds the
+    /// kernel, then an unfiltered blit is clipped to `(x, y, width, height)`.
+    /// A canvas shadow on that blit is cleared for the draw only; the
+    /// modal's offset drop-shadow is a separate fill and stays.
     fn blur_overlay_backdrop(&mut self, x: f64, y: f64, width: f64, height: f64) {
         const BLUR_PX: f64 = 6.0;
         if width < 1.0 || height < 1.0 {
@@ -241,31 +265,29 @@ impl UiEffectHelpers for Canvas2dChartRenderContext {
             return;
         };
 
-        // Reuse the ONE cached scratch surface (see `BLUR_SCRATCH` doc above)
-        // instead of allocating a new `OffscreenCanvas` on every call — this
-        // ran every frame a dimmed backdrop/modal was on screen
-        // (`mlc-app-layout/src/ui/overlay_fill.rs`), each call a GPU/backing-
-        // store allocation invisible to both `alloc_live_mb` and the JS heap
-        // counter. Resize only when the required physical size changed; the
-        // `width`/`height` setters (invoked implicitly by `OffscreenCanvas::
-        // new` below on first use, or left untouched when the size already
-        // matches) clear the surface, which is fine — the whole area is
-        // redrawn immediately by the snapshot `draw_image` call.
+        // Reuse the cached pair (see `BLUR_SCRATCH`) instead of allocating
+        // on every call — this runs every frame a glass overlay is up
+        // (`mlc-app-layout/src/ui/overlay_fill.rs`). Resize only when the
+        // required physical size changed; assigning `width`/`height` via
+        // `OffscreenCanvas::new` clears the surface, and a same-size reuse
+        // is cleared explicitly before the blur pass.
         BLUR_SCRATCH.with(|cell| {
             let mut slot = cell.borrow_mut();
             let need_new =
                 !matches!(slot.as_ref(), Some(s) if s.canvas.width() == ow && s.canvas.height() == oh);
             if need_new {
-                let Ok(scratch_canvas) = OffscreenCanvas::new(ow, oh) else {
+                let Some((scratch_canvas, tctx)) = new_offscreen_2d(ow, oh) else {
                     return;
                 };
-                let Ok(Some(raw)) = scratch_canvas.get_context("2d") else {
+                let Some((blurred, bctx)) = new_offscreen_2d(ow, oh) else {
                     return;
                 };
-                let Ok(tctx) = raw.dyn_into::<OffscreenCanvasRenderingContext2d>() else {
-                    return;
-                };
-                *slot = Some(BlurScratch { canvas: scratch_canvas, ctx: tctx });
+                *slot = Some(BlurScratch {
+                    canvas: scratch_canvas,
+                    ctx: tctx,
+                    blurred,
+                    blurred_ctx: bctx,
+                });
             }
             let Some(scratch) = slot.as_ref() else {
                 return;
@@ -279,10 +301,30 @@ impl UiEffectHelpers for Canvas2dChartRenderContext {
             {
                 return;
             }
+            let bw = f64::from(ow);
+            let bh = f64::from(oh);
+            scratch.blurred_ctx.clear_rect(0.0, 0.0, bw, bh);
+            // Offscreen user space is physical pixels. The main context's
+            // `blur(6px)` was 6 CSS px under the dpr transform.
+            scratch.blurred_ctx.set_filter(&format!("blur({}px)", BLUR_PX * dpr));
+            let drew = scratch
+                .blurred_ctx
+                .draw_image_with_offscreen_canvas_and_dw_and_dh(&scratch.canvas, 0.0, 0.0, bw, bh);
+            scratch.blurred_ctx.set_filter("none");
+            if drew.is_err() {
+                return;
+            }
             ctx.save();
-            ctx.set_filter(&format!("blur({BLUR_PX}px)"));
-            let _ = ctx.draw_image_with_offscreen_canvas_and_dw_and_dh(&scratch.canvas, sx, sy, sw, sh);
-            ctx.set_filter("none");
+            ctx.set_shadow_offset_x(0.0);
+            ctx.set_shadow_offset_y(0.0);
+            ctx.set_shadow_blur(0.0);
+            ctx.set_shadow_color("transparent");
+            ctx.begin_path();
+            ctx.rect(x, y, width, height);
+            ctx.clip();
+            let _ = ctx.draw_image_with_offscreen_canvas_and_dw_and_dh(
+                &scratch.blurred, sx, sy, sw, sh,
+            );
             ctx.restore();
         });
     }

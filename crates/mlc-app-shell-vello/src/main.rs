@@ -9252,6 +9252,20 @@ fn main() {
     // Record this launch (was previously done per-window
     // in load_user_state(); now done once here at the application level).
     profile_manager.profile.record_launch(env!("CARGO_PKG_VERSION"));
+    // Glass only for a profile this process just created. The OS light/dark
+    // bit is applied when the first window is created (`window.theme()`).
+    // A returning profile with an empty `active_ui_style` stays Solid.
+    // The startup save below is skipped on first run, so write this stamp
+    // now — otherwise the next launch reads the empty field as Solid.
+    if is_first_run
+        && !profile_manager.profile.ui.welcome_wizard_seen
+        && profile_manager.profile.ui.active_ui_style.is_empty()
+    {
+        profile_manager.profile.ui.active_ui_style = "glass".to_string();
+        if let Err(e) = profile_manager.save_profile() {
+            error!("[App] failed to save first-run glass style: {}", e);
+        }
+    }
     // profile.json is always plaintext — safe to save at startup, but only
     // when the profile directory already exists (i.e. not a first-run where
     // the welcome wizard hasn't created the profile on disk yet).

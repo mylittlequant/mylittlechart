@@ -29,8 +29,9 @@
 //!                       page — its forward button ends the wizard)
 
 use mlc_core::engine::render::{draw_svg_icon, RenderContext};
-use mlc_core::i18n::{Language, WizardKey, current_language, t_wizard};
+use mlc_core::i18n::{Language, ToolbarMenuKey, WizardKey, current_language, t_wizard};
 use mlc_core::theme::RuntimeTheme;
+use mlc_core::UIStyle;
 use uzor::render::{TextAlign, TextBaseline};
 use uzor::types::Rect as WidgetRect;
 use uzor::input::Sense;
@@ -60,6 +61,9 @@ const THEME_GRID_COLS: usize = 2;
 const THEME_ROW_H: f64 = 40.0;
 const THEME_ROW_GAP: f64 = 6.0;
 const THEME_COL_GAP: f64 = 16.0;
+/// Glass | Solid row under the subtitle, before the colour grid.
+const STYLE_ROW_H: f64 = 32.0;
+const STYLE_ROW_GAP: f64 = 12.0;
 
 /// Palette strip geometry for a theme row. The strip is right-aligned in the
 /// cell, so the label keeps everything between the radio and the strip and
@@ -85,7 +89,8 @@ const LANG_COL_GAP: f64 = 16.0;
 /// to its content instead of guessed.
 fn page_content_height(state: &UserSettingsState) -> f64 {
     match state.wizard_page {
-        // Theme: subtitle(28) + rows*(40+6) + gap(16) + button(38), rows =
+        // Theme: subtitle(28) + style row(32+12) + rows*(40+6) + gap(16) +
+        // button(38), rows =
         // ceil(`RuntimeTheme::PRESETS_SHORTLIST.len()` / `THEME_GRID_COLS`).
         0 => theme_page_content_height(),
         // Language (last page — its button ends the wizard): back+gap(34) +
@@ -109,7 +114,7 @@ fn page_content_height(state: &UserSettingsState) -> f64 {
 fn theme_page_content_height() -> f64 {
     let theme_count = RuntimeTheme::PRESETS_SHORTLIST.len();
     let rows = theme_count.div_ceil(THEME_GRID_COLS) as f64;
-    28.0 + rows * (THEME_ROW_H + THEME_ROW_GAP) + 16.0 + 38.0
+    28.0 + STYLE_ROW_H + STYLE_ROW_GAP + rows * (THEME_ROW_H + THEME_ROW_GAP) + 16.0 + 38.0
 }
 
 fn page_title(state: &UserSettingsState) -> String {
@@ -133,6 +138,7 @@ pub fn render_welcome_wizard(
     text_color: &str,
     toolbar_theme: &ToolbarTheme,
     frame_theme: &FrameTheme,
+    ui_style: UIStyle,
     // Unused since the passphrase/recovery pages (the only ones with a
     // blinking-cursor timing need) left this file — kept in the signature
     // because this is a `pub fn` called from `chart_panel_app.rs` alongside
@@ -182,9 +188,9 @@ pub fn render_welcome_wizard(
     let mut cy = shell.content.y;
 
     match state.wizard_page {
-        0 => render_page_theme(ctx, x, w, &mut cy, state, text_color, toolbar_theme, input_coordinator, &layer_id, result),
+        0 => render_page_theme(ctx, x, w, &mut cy, state, text_color, toolbar_theme, ui_style, input_coordinator, &layer_id, result),
         1 => render_page_language(ctx, x, w, &mut cy, state, text_color, toolbar_theme, input_coordinator, &layer_id, result),
-        _ => render_page_theme(ctx, x, w, &mut cy, state, text_color, toolbar_theme, input_coordinator, &layer_id, result),
+        _ => render_page_theme(ctx, x, w, &mut cy, state, text_color, toolbar_theme, ui_style, input_coordinator, &layer_id, result),
     }
 
     end_modal_shell(ctx, input_coordinator, &spec, &theme, &shell, &layer_id, &[]);
@@ -203,6 +209,7 @@ fn render_page_theme(
     state: &UserSettingsState,
     _text_color: &str,
     toolbar_theme: &ToolbarTheme,
+    ui_style: UIStyle,
     input_coordinator: &mut uzor::input::InputCoordinator,
     layer_id: &uzor::input::LayerId,
     result: &mut UserSettingsResult,
@@ -225,6 +232,44 @@ fn render_page_theme(
     ctx.fill_text(t_wizard(WizardKey::ChooseTheme), x + w / 2.0, *cy);
     ctx.set_text_align(TextAlign::Left);
     *cy += 28.0;
+
+    // Glass | Solid. Click applies immediately so the chart behind the
+    // modal is the preview. Frosted is not a third choice — it aliases Glass.
+    let glass_on = !matches!(ui_style, UIStyle::Solid);
+    let style_gap = 8.0;
+    let style_w = (w - style_gap) / 2.0;
+    let lang = current_language();
+    render_style_pill(
+        ctx,
+        x,
+        *cy,
+        style_w,
+        STYLE_ROW_H,
+        ToolbarMenuKey::StyleGlass.get(lang),
+        "wizard_style_glass",
+        glass_on,
+        hovered,
+        toolbar_theme,
+        input_coordinator,
+        layer_id,
+        result,
+    );
+    render_style_pill(
+        ctx,
+        x + style_w + style_gap,
+        *cy,
+        style_w,
+        STYLE_ROW_H,
+        ToolbarMenuKey::StyleSolid.get(lang),
+        "wizard_style_solid",
+        !glass_on,
+        hovered,
+        toolbar_theme,
+        input_coordinator,
+        layer_id,
+        result,
+    );
+    *cy += STYLE_ROW_H + STYLE_ROW_GAP;
 
     // Reads the shared shortlist (`RuntimeTheme::PRESETS_SHORTLIST`) instead
     // of a hand-written id list — owner review 2026-08-31: `vaporwave`/
@@ -344,6 +389,56 @@ fn render_page_theme(
     let btn_rect = WidgetRect::new(btn_x, *cy, btn_w, btn_h);
     result.content_items.push(("wizard_theme_next".to_string(), btn_rect));
     input_coordinator.register_on_layer("user_settings:wizard_theme_next", btn_rect, Sense::CLICK, layer_id);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_style_pill(
+    ctx: &mut dyn RenderContext,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    label: &str,
+    widget_id: &str,
+    selected: bool,
+    hovered: Option<&str>,
+    toolbar_theme: &ToolbarTheme,
+    input_coordinator: &mut uzor::input::InputCoordinator,
+    layer_id: &uzor::input::LayerId,
+    result: &mut UserSettingsResult,
+) {
+    let is_hovered = hovered == Some(widget_id);
+    let bg = if is_hovered {
+        toolbar_theme.button_bg_hover.as_str()
+    } else {
+        toolbar_theme.button_bg.as_str()
+    };
+    ctx.set_fill_color(bg);
+    ctx.fill_rounded_rect(x, y, w, h, 4.0);
+    if selected {
+        ctx.set_fill_color(toolbar_theme.accent.as_str());
+        ctx.fill_rounded_rect(x, y, 3.0, h, 2.0);
+    }
+    ctx.set_font("14px sans-serif");
+    ctx.set_fill_color(if selected {
+        toolbar_theme.item_text.as_str()
+    } else {
+        toolbar_theme.item_text_muted.as_str()
+    });
+    ctx.set_text_align(TextAlign::Center);
+    ctx.set_text_baseline(TextBaseline::Middle);
+    ctx.fill_text(label, x + w / 2.0, y + h / 2.0);
+    ctx.set_text_align(TextAlign::Left);
+
+    let rect = WidgetRect::new(x, y, w, h);
+    result.content_items.push((widget_id.to_string(), rect));
+    let hit_id = format!("user_settings:{widget_id}");
+    input_coordinator.register_on_layer(
+        hit_id.as_str(),
+        rect,
+        Sense::CLICK | Sense::HOVER,
+        layer_id,
+    );
 }
 
 /// Display label for a `RuntimeTheme::PRESETS_SHORTLIST` entry on the

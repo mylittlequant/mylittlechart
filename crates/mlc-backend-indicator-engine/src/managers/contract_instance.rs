@@ -11,7 +11,29 @@ use mli::engine::indicator_id::IndicatorId;
 use super::stream_event::StreamEvent;
 use crate::Bar;
 
+#[cfg(not(target_arch = "wasm32"))]
 const WIDE_STACK: usize = 16 * 1024 * 1024;
+
+/// `ContractFactory` by value does not fit a normal native stack, so native
+/// runs `job` on a 16 MiB thread. Wasm has no threads: `spawn` fails and
+/// `expect("wide stack")` aborts the page during `IndicatorManager::new`,
+/// before any venue request. The wasm32 link uses the same 16 MiB stack
+/// and `job` runs on it.
+fn run_wide<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> Result<T, &'static str> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        Ok(job())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::thread::Builder::new()
+            .stack_size(WIDE_STACK)
+            .spawn(job)
+            .map_err(|_| "wide stack")?
+            .join()
+            .map_err(|_| "wide stack join")
+    }
+}
 
 /// One bar of named outputs, in `output_ids_of` order.
 #[derive(Debug, Clone, PartialEq)]
@@ -44,19 +66,16 @@ impl Clone for ContractInstance {
     fn clone(&self) -> Self {
         let ptr = &*self.factory as *const ContractFactory as usize;
         let id = self.id;
-        std::thread::Builder::new()
-            .stack_size(WIDE_STACK)
-            .spawn(move || {
-                // The parent joins before `self` is dropped, so the borrow holds.
-                let src = unsafe { &*(ptr as *const ContractFactory) };
-                ContractInstance {
-                    id,
-                    factory: Box::new(src.clone()),
-                }
-            })
-            .expect("wide stack")
-            .join()
-            .expect("factory clone")
+        // Joined before `self` is dropped, so the borrow holds. On wasm the
+        // job runs inline, still before this function returns.
+        run_wide(move || {
+            let src = unsafe { &*(ptr as *const ContractFactory) };
+            ContractInstance {
+                id,
+                factory: Box::new(src.clone()),
+            }
+        })
+        .expect("factory clone")
     }
 }
 
@@ -64,44 +83,37 @@ impl ContractInstance {
     /// Cold-start instance. `period` overrides the primary lookback when the
     /// chart stored one. Other axes stay on the contract default.
     pub fn build(id: IndicatorId, period: Option<usize>) -> Option<Self> {
-        std::thread::Builder::new()
-            .stack_size(WIDE_STACK)
-            .spawn(move || {
-                let mut order = IndicatorOrder::from_defaults(id)?;
-                if let Some(period) = period {
-                    order = order.with_period(mli::contract::Param::Solo(period));
-                }
-                let factory = order.build_solo().ok()?;
-                Some(ContractInstance {
-                    id,
-                    factory: Box::new(factory),
-                })
+        run_wide(move || {
+            let mut order = IndicatorOrder::from_defaults(id)?;
+            if let Some(period) = period {
+                order = order.with_period(mli::contract::Param::Solo(period));
+            }
+            let factory = order.build_solo().ok()?;
+            Some(ContractInstance {
+                id,
+                factory: Box::new(factory),
             })
-            .ok()?
-            .join()
-            .ok()?
+        })
+        .ok()
+        .flatten()
     }
 
     /// Primary lookback of every migrated id. One wide thread for the whole set.
     pub fn primary_periods() -> HashMap<IndicatorId, Option<usize>> {
-        std::thread::Builder::new()
-            .stack_size(WIDE_STACK)
-            .spawn(|| {
-                let mut out = HashMap::new();
-                for id in IndicatorId::all() {
-                    if !ContractFactory::is_migrated(id) {
-                        continue;
-                    }
-                    let Some(order) = IndicatorOrder::from_defaults(id) else {
-                        continue;
-                    };
-                    out.insert(id, order.primary_period());
+        run_wide(|| {
+            let mut out = HashMap::new();
+            for id in IndicatorId::all() {
+                if !ContractFactory::is_migrated(id) {
+                    continue;
                 }
-                out
-            })
-            .expect("wide stack")
-            .join()
-            .expect("period table")
+                let Some(order) = IndicatorOrder::from_defaults(id) else {
+                    continue;
+                };
+                out.insert(id, order.primary_period());
+            }
+            out
+        })
+        .expect("period table")
     }
 
     pub fn id(&self) -> IndicatorId {

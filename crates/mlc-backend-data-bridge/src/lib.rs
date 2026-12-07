@@ -132,6 +132,25 @@ pub fn set_archive_proxy_base(base: String) {
     *guard = if base.is_empty() { None } else { Some(base) };
 }
 
+/// True when this wasm page was loaded from an onion vhost.
+#[cfg(target_arch = "wasm32")]
+pub fn page_is_onion() -> bool {
+    web_sys::window()
+        .and_then(|w| w.location().hostname().ok())
+        .map(|h| h.ends_with(".onion"))
+        .unwrap_or(false)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn page_is_onion() -> bool {
+    false
+}
+
+/// `false` on an onion page: do not route venue REST through the hosted proxy.
+pub fn hosted_proxy_on_page(is_onion: bool) -> bool {
+    !is_onion
+}
+
 /// Current CORS proxy base, if one has been set via
 /// [`set_archive_proxy_base`]. `None` before the profile has been applied
 /// once (native archive fetches never read this — they always pass `None`
@@ -142,7 +161,13 @@ pub fn set_archive_proxy_base(base: String) {
 /// `url::Url::parse`, which rejects relative URLs — the request died at
 /// BUILD time ("builder error", zero packets sent) until the base became
 /// absolute.
+///
+/// An onion page returns `None`. The hosted proxy is one shared venue
+/// rate-limit bucket, and a Tor visitor does not send venue REST through it.
 pub fn archive_proxy_base() -> Option<String> {
+    if !hosted_proxy_on_page(page_is_onion()) {
+        return None;
+    }
     if !archive_proxy_allowed() {
         return None;
     }
