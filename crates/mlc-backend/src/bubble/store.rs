@@ -131,6 +131,7 @@ impl BubbleStore {
             connection_status: ConnectionStatus::default(),
             // === Per-Kind storage (Phase X0) ===
             bars: Vec::new(),
+            ws_kline_display: false,
             bars_source: crate::bubble::data_bubble::BarsSource::default(),
             bars_generation: mlc_core::chart_type::BarsGeneration::NONE,
             footprint_bars: None,
@@ -194,6 +195,7 @@ impl BubbleStore {
             connection_status: ConnectionStatus::default(),
             // === Per-Kind storage (Phase X0) ===
             bars: Vec::new(),
+            ws_kline_display: false,
             bars_source: crate::bubble::data_bubble::BarsSource::default(),
             bars_generation: mlc_core::chart_type::BarsGeneration::NONE,
             footprint_bars: None,

@@ -5,6 +5,9 @@
 # auto-driver). Install: `cargo install dig2browser --bin dig2-wasm-test --force`.
 [target.wasm32-unknown-unknown]
 runner = "dig2-wasm-test"
+# Same 16 MiB stack the native wide thread uses. Wasm cannot spawn that
+# thread; `ContractInstance` runs on this stack instead.
+rustflags = ["-C", "link-arg=-z", "-C", "link-arg=stack-size=16777216"]
 
 [env]
 WASM_BINDGEN_TEST_TIMEOUT = { value = "180", force = true }

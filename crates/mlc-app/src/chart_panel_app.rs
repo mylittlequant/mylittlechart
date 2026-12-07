@@ -1184,6 +1184,7 @@ impl ChartPanelApp {
                     text_color,
                     toolbar_theme,
                     frame_theme,
+                    self.theme_manager.current().style,
                     current_time_ms,
                     input_coordinator,
                     ws_result,

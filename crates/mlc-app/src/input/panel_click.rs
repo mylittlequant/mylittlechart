@@ -7440,6 +7440,16 @@ impl ChartApp {
                         log::debug!("[ChartApp] wizard: language set to {}", code);
                     }
                 }
+                "wizard_style_glass" => {
+                    self.panel_app.theme_manager.current_mut().set_style(mlc_core::UIStyle::Glass);
+                    self.profile_dirty = true;
+                    log::debug!("[ChartApp] wizard: style → glass");
+                }
+                "wizard_style_solid" => {
+                    self.panel_app.theme_manager.current_mut().set_style(mlc_core::UIStyle::Solid);
+                    self.profile_dirty = true;
+                    log::debug!("[ChartApp] wizard: style → solid");
+                }
                 "wizard_theme_dark" => {
                     self.panel_app.user_settings_state.wizard_selected_theme = "dark".to_string();
                     self.set_chart_theme("dark");

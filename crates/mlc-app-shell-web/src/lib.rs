@@ -683,6 +683,16 @@ async fn run(share_token: Option<String>) -> Result<(), JsValue> {
     let is_first_run = persistence::bootstrap_first_run();
 
     let mut profile_manager = mlc_app::user_manager::ProfileManager::load(None);
+    // Glass only for a profile this boot just created. A returning profile
+    // with an empty `active_ui_style` stays Solid (that empty string is the
+    // old default). Theme stays the browser `prefers-color-scheme` pick
+    // below, so a new session opens Glass+light or Glass+dark.
+    if is_first_run
+        && !profile_manager.profile.ui.welcome_wizard_seen
+        && profile_manager.profile.ui.active_ui_style.is_empty()
+    {
+        profile_manager.profile.ui.active_ui_style = "glass".to_string();
+    }
     profile_manager.profile.record_launch(env!("CARGO_PKG_VERSION"));
     if let Err(e) = profile_manager.save_profile() {
         web_sys::console::error_1(
@@ -2371,7 +2381,7 @@ fn run_render_loop(
                 // byteLength` value `__MLC_WASM_MEM_MB()` in index.html
                 // already computes) next to `offscreen_px` — the live pixel
                 // count of the OffscreenCanvas(es) this shell owns (today:
-                // the cached blur-backdrop scratch surface, see
+                // the two cached blur-backdrop scratch surfaces, see
                 // `context::blur_scratch_offscreen_px`). Neither wasm linear
                 // memory nor GPU/compositor backing stores are counted by
                 // `alloc_live_mb`/`alloc_peak_mb` or the JS heap, so a single

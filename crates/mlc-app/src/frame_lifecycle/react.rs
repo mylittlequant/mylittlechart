@@ -782,6 +782,84 @@ impl ChartApp {
                 // tick was their own new bar).
                 let mut bu_is_new_bar = false;
 
+                // Onion page, REST already failed, display series empty:
+                // paint the kline socket. Clearnet `page_is_onion()` is
+                // hard false, so this block does not run there and a
+                // successful REST page stays the only display writer.
+                // Fold-owned, footprint, and trade-built windows are
+                // skipped; the loop below still does not write their bars.
+                if mlc_backend_data_bridge::page_is_onion() {
+                    let mut onion_hits: Vec<(mlc_core::state::ChartId, mlc_core::ids::BubbleId, bool)> = Vec::new();
+                    for (cid_bu, (win_sym, win_at, is_derived, is_trade_built, win_exch)) in &instrument_by_cid_bu {
+                        if *is_derived || *is_trade_built {
+                            continue;
+                        }
+                        let Some(ct) = self.chart_type_for_chart(*cid_bu) else { continue; };
+                        if ct == "footprint" || crate::active_series::chart_type_is_derived_seed(ct) {
+                            continue;
+                        }
+                        let Some(tf) = self.timeframe_for_chart(*cid_bu) else { continue; };
+                        if win_sym.as_str() != bar_symbol.as_str()
+                            || win_exch.as_str() != _bar_exch.as_str()
+                            || *win_at != bar_event_at
+                            || tf.name != *bar_tf
+                        {
+                            continue;
+                        }
+                        let Some(bid) = self.bubble_for_chart(*cid_bu) else { continue; };
+                        let rest_failed = self.panel_app.panel_grid.containers().get(cid_bu)
+                            .map(|w| w.data_error.is_some())
+                            .unwrap_or(false);
+                        let Some((already, empty, writable)) = self.core.bubbles().with_bubble(bid, |b| {
+                            (
+                                b.ws_kline_display,
+                                b.bars.is_empty(),
+                                b.bars_source == mlc_backend::bubble::BarsSource::Kline
+                                    && b.active_fold.is_none()
+                                    && b.active_trade_fold.is_none()
+                                    && b.active_trade_built_kline.is_none()
+                                    && b.active_cvd_fold.is_none(),
+                            )
+                        }) else { continue; };
+                        if !writable || !onion_ws_kline_should_seed(true, rest_failed, empty, already) {
+                            continue;
+                        }
+                        onion_hits.push((*cid_bu, bid, empty));
+                    }
+                    let mut onion_seeded = false;
+                    for (cid, bid, was_empty) in onion_hits {
+                        let is_new = self.core.bubbles_mut()
+                            .with_bubble_mut(bid, |b| b.upsert_ws_kline(*_bar))
+                            .unwrap_or(false);
+                        let bars = self.core.bubbles().bars(bid).to_vec();
+                        if let Some(window) = self.panel_app.panel_grid.containers_mut().get_mut(&cid) {
+                            if was_empty {
+                                window.seed_fresh_load(&bars, crate::active_series::ActiveSeries::Bars(&bars));
+                                if !bars.is_empty() {
+                                    window.pending_symbol_load = false;
+                                }
+                            } else {
+                                window.data_error = None;
+                                window.set_bar_count(bars.len());
+                                if window.price_scale().scale_mode.is_auto_y() {
+                                    let _as_start = web_time::Instant::now();
+                                    window.calc_auto_scale(crate::active_series::ActiveSeries::Bars(&bars));
+                                    self.last_auto_scale_us += _as_start.elapsed().as_micros() as u64;
+                                }
+                                window.advance_view_on_tick(is_new);
+                            }
+                        }
+                        self.core.indicators_mut().recalc_bubble(bid, &bars);
+                        onion_seeded = true;
+                        if is_new {
+                            bu_is_new_bar = true;
+                        }
+                    }
+                    if onion_seeded {
+                        bu_symbol_for_recalc = Some(bar_symbol.clone());
+                    }
+                }
+
                 // Fold-owned bubbles (trade-agg-bar family: range/volume/
                 // dollar/tick/tick_imbalance/volume_imbalance/run bars) —
                 // NO write here. `BarUpdate`'s `bar` payload is the RAW
@@ -1872,6 +1950,34 @@ fn warmup_requests_per_minute(exchange_id: digdigdig3::ExchangeId) -> u32 {
     match exchange_id {
         digdigdig3::ExchangeId::Bitmex => 30,
         _ => 60,
+    }
+}
+
+/// Onion display seed. True only when the page is an onion and either
+/// the kline socket already owns the series, or REST has failed and the
+/// series is still empty. Clearnet, an in-flight REST load, and a
+/// non-empty REST series all stay false.
+pub(crate) fn onion_ws_kline_should_seed(
+    page_onion: bool,
+    rest_failed: bool,
+    bars_empty: bool,
+    already: bool,
+) -> bool {
+    page_onion && (already || (rest_failed && bars_empty))
+}
+
+#[cfg(test)]
+mod onion_ws_kline_seed_tests {
+    use super::onion_ws_kline_should_seed;
+
+    #[test]
+    fn onion_ws_kline_should_seed_only_after_rest_failed_or_once_armed() {
+        assert!(!onion_ws_kline_should_seed(false, true, true, false), "clearnet stays on REST");
+        assert!(!onion_ws_kline_should_seed(false, true, true, true), "clearnet stays off even if a flag is set");
+        assert!(!onion_ws_kline_should_seed(true, false, true, false), "onion before the REST error does not seed");
+        assert!(!onion_ws_kline_should_seed(true, true, false, false), "a non-empty REST series is not replaced");
+        assert!(onion_ws_kline_should_seed(true, true, true, false), "onion + REST failed + empty seeds");
+        assert!(onion_ws_kline_should_seed(true, false, false, true), "once armed, later klines keep upserting");
     }
 }
 

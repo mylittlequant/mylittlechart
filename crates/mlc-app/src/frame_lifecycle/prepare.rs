@@ -1601,7 +1601,14 @@ impl ChartApp {
 /// returned no bars for {symbol} {interval}"` (`bridge.rs:2331`), which is
 /// checked AHEAD of the generic "klines unavailable" match below because it
 /// is a genuinely different class: the venue answered, it just had nothing.
+fn is_onion_sentence(msg: &str) -> bool {
+    msg.contains(digdigdig3::core::onion::SENTENCE)
+}
+
 fn classify_label(msg: &str) -> Option<&'static str> {
+    if is_onion_sentence(msg) {
+        return None;
+    }
     let l = msg.to_lowercase();
 
     // Geo-blocked / region-restricted. Covers a plain HTTP 403 AND the
@@ -1673,6 +1680,12 @@ fn classify_label(msg: &str) -> Option<&'static str> {
     // warmup_all_connectors`) — recognized ahead of the generic
     // network/unreachable bucket below so this reads as "the venue never
     // started" rather than a mid-session drop.
+    // Onion entry. The hosted proxy is not used, so a venue the browser
+    // cannot read says so instead of a proxy failure.
+    if l.contains("not available over tor") {
+        return Some("Not available over Tor");
+    }
+
     if l.contains("warmup failed") {
         return Some("Connector failed to start");
     }
@@ -1710,6 +1723,9 @@ fn classify_label(msg: &str) -> Option<&'static str> {
 /// keep it."). Falls back to a word-boundary clip of the raw message when
 /// [`classify_label`] doesn't recognize the shape.
 pub(crate) fn classify_watchlist_feed_error(msg: &str) -> String {
+    if is_onion_sentence(msg) {
+        return digdigdig3::core::onion::SENTENCE.to_string();
+    }
     match classify_label(msg) {
         Some(label) => label.to_string(),
         None => clip_on_word_boundary(msg.trim(), 32),
@@ -1732,6 +1748,9 @@ pub(crate) fn classify_watchlist_feed_error(msg: &str) -> String {
 /// actual measured width belongs at the draw site where that width is
 /// known (`mlc-app-layout::layout::render_chart::wrap_and_ellipsize`).
 pub(crate) fn classify_chart_feed_error(msg: &str) -> String {
+    if is_onion_sentence(msg) {
+        return digdigdig3::core::onion::SENTENCE.to_string();
+    }
     let cause = strip_wrapper_noise(msg.trim());
     match classify_label(msg) {
         Some(label) => format!("{} — {}", label, cause),
@@ -1792,4 +1811,27 @@ fn clip_on_word_boundary(text: &str, max_chars: usize) -> String {
     let cut = chars[..hard_cut].iter().rposition(|c| c.is_whitespace()).unwrap_or(hard_cut);
     let clipped: String = chars[..cut].iter().collect();
     format!("{}…", clipped.trim_end())
+}
+
+#[cfg(test)]
+mod tor_copy_tests {
+    use super::{classify_chart_feed_error, classify_label, classify_watchlist_feed_error};
+
+    #[test]
+    fn an_onion_miss_is_not_a_proxy_failure() {
+        let wrapped = "Binance klines unavailable: core error: get_klines failed: Does not work on onion. Switch to clearnet.";
+        assert_eq!(
+            classify_watchlist_feed_error(wrapped),
+            "Does not work on onion. Switch to clearnet."
+        );
+        assert_eq!(
+            classify_chart_feed_error(wrapped),
+            "Does not work on onion. Switch to clearnet."
+        );
+        assert_eq!(classify_label(wrapped), None);
+        assert_eq!(
+            classify_watchlist_feed_error("warmup failed: HTTP 404"),
+            "Connector failed to start"
+        );
+    }
 }
