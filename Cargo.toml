@@ -31,6 +31,12 @@ members = [
     "crates/mlc-app-agent-api",
     "crates/mlc-app-shell-headless",
     "crates/mlc-app-shell-web",
+    # Phone chart: one chart as a uzor-framework App, with its two hosts (the
+    # browser on uzor-framework/web, Android and iOS through
+    # uzor-window-mobile). None of the three is in the native GUI's graph.
+    "crates/mlc-chart-view",
+    "crates/mlc-shell-web2",
+    "crates/mlc-shell-mobile",
     "crates/mlc-ui-lab",
     "crates/mlc-messenger-model",
 ]
@@ -73,6 +79,16 @@ opt-level = "s"
 lto = true
 debug = "line-tables-only"
 strip = "none"
+
+# Browser build of mlc-shell-web2 (its `build-web.sh`): the smallest wasm.
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false
 
 # Optimize indicators in dev mode to prevent stack overflow
 # (large enum with 480 variants needs optimization)
