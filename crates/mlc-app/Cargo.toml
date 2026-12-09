@@ -1,6 +1,6 @@
 [package]
 name = "mylittlechart-app"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license.workspace = true
 repository.workspace = true
@@ -11,13 +11,13 @@ name = "mlc_app"
 
 [dependencies]
 web-time = "1"
-mlc-backend = { version = "0.5.656", path = "../mlc-backend", package = "mylittlechart-backend" }
-mlc-core = { version = "0.5.656", path = "../mlc-core", package = "mylittlechart-core" }
-mlc-app-layout = { version = "0.5.656", path = "../mlc-app-layout", package = "mylittlechart-app-layout" }
-mlc-backend-indicator-engine = { version = "0.1.0", path = "../mlc-backend-indicator-engine", package = "mylittlechart-backend-indicator-engine" }
+mlc-backend = { version = "0.5.666", path = "../mlc-backend", package = "mylittlechart-backend" }
+mlc-core = { version = "0.5.666", path = "../mlc-core", package = "mylittlechart-core" }
+mlc-app-layout = { version = "0.5.666", path = "../mlc-app-layout", package = "mylittlechart-app-layout" }
+mlc-backend-indicator-engine = { version = "0.1.1", path = "../mlc-backend-indicator-engine", package = "mylittlechart-backend-indicator-engine" }
 uzor = { version = "=1.5.57", path = "../../../uzor/uzor" }
-mlc-app-sidebar-content = { version = "0.1.0", path = "../mlc-app-sidebar-content", package = "mylittlechart-app-sidebar-content" }
-mlc-app-panels = { version = "0.5.656", path = "../mlc-app-panels", package = "mylittlechart-app-panels" }
+mlc-app-sidebar-content = { version = "0.1.1", path = "../mlc-app-sidebar-content", package = "mylittlechart-app-sidebar-content" }
+mlc-app-panels = { version = "0.5.666", path = "../mlc-app-panels", package = "mylittlechart-app-panels" }
 mlc-alert-delivery = { version = "0.5.656", path = "../mlc-alert-delivery", package = "mylittlechart-alert-delivery" }
 mlc-vault = { version = "0.5.656", path = "../mlc-vault", package = "mylittlechart-vault" }
 # `MessengerProvider` / `MessengerIntent` — the seam `ChartApp::set_messenger_provider`
@@ -28,8 +28,8 @@ mlc-messenger-model = { version = "0.5.656", path = "../mlc-messenger-model", pa
 # only, the fetch transport stays in the web shell. Cloud builds only.
 mlc-cloud = { version = "0.5.656", path = "../mlc-cloud", package = "mylittlechart-cloud", optional = true }
 uuid = { version = "1", features = ["v4"] }
-mlc-backend-data-bridge = { version = "0.5.656", path = "../mlc-backend-data-bridge", package = "mylittlechart-backend-data-bridge" }
-mlc-backend-trading-engine = { version = "0.5.656", path = "../mlc-backend-trading-engine", package = "mylittlechart-backend-trading-engine" }
+mlc-backend-data-bridge = { version = "0.5.666", path = "../mlc-backend-data-bridge", package = "mylittlechart-backend-data-bridge" }
+mlc-backend-trading-engine = { version = "0.5.666", path = "../mlc-backend-trading-engine", package = "mylittlechart-backend-trading-engine" }
 digdigdig3 = { version = "=0.3.33", path = "../../../digdigdig3/crates/digdigdig3" }
 # Book levels come off the shared station trackers as `Decimal` — the same
 # conversion the DOM panels do on their side of the handle.
@@ -56,7 +56,7 @@ vt100 = "0.15"
 # runs on wasm32 (headless Chrome) AND native (tokio multi-thread).
 
 [dev-dependencies]
-mlc-backend-data-bridge = { version = "0.5.656", path = "../mlc-backend-data-bridge", package = "mylittlechart-backend-data-bridge" }
+mlc-backend-data-bridge = { version = "0.5.666", path = "../mlc-backend-data-bridge", package = "mylittlechart-backend-data-bridge" }
 digdigdig3-station = { version = "=0.3.33", path = "../../../digdigdig3/crates/digdigdig3-station" }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

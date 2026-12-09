@@ -18,13 +18,13 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 # MLC lib graph — all 12 lib crates compile to wasm32 after Phase 0-2
-mlc-app          = { version = "0.1.0", path = "../mlc-app",          package = "mylittlechart-app"          }
-mlc-app-input-shell  = { version = "0.5.656", path = "../mlc-app-input-shell",  package = "mylittlechart-app-input-shell"  }
-mlc-app-layout    = { version = "0.5.656", path = "../mlc-app-layout",    package = "mylittlechart-app-layout"    }
-mlc-app-sidebar-content = { version = "0.1.0", path = "../mlc-app-sidebar-content", package = "mylittlechart-app-sidebar-content" }
-mlc-backend-data-bridge    = { version = "0.5.656", path = "../mlc-backend-data-bridge",    package = "mylittlechart-backend-data-bridge"    }
-mlc-backend = { version = "0.5.656", path = "../mlc-backend", package = "mylittlechart-backend" }
-mlc-core         = { version = "0.5.656", path = "../mlc-core",         package = "mylittlechart-core"         }
+mlc-app          = { version = "0.1.1", path = "../mlc-app",          package = "mylittlechart-app"          }
+mlc-app-input-shell  = { version = "0.5.666", path = "../mlc-app-input-shell",  package = "mylittlechart-app-input-shell"  }
+mlc-app-layout    = { version = "0.5.666", path = "../mlc-app-layout",    package = "mylittlechart-app-layout"    }
+mlc-app-sidebar-content = { version = "0.1.1", path = "../mlc-app-sidebar-content", package = "mylittlechart-app-sidebar-content" }
+mlc-backend-data-bridge    = { version = "0.5.666", path = "../mlc-backend-data-bridge",    package = "mylittlechart-backend-data-bridge"    }
+mlc-backend = { version = "0.5.666", path = "../mlc-backend", package = "mylittlechart-backend" }
+mlc-core         = { version = "0.5.666", path = "../mlc-core",         package = "mylittlechart-core"         }
 # Cloud sync client (server API). Optional: official builds enable the
 # `cloud` feature; a bare OSS checkout builds the purely local chart.
 mlc-cloud        = { version = "0.5.656", path = "../mlc-cloud",        package = "mylittlechart-cloud", optional = true }

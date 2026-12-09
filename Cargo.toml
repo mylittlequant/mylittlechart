@@ -65,7 +65,7 @@ ed25519-dalek = { version = "2", features = ["std"] }
 base64 = "0.22"
 
 [workspace.package]
-version = "0.5.665"
+version = "0.5.666"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/mylittlequant/mylittlechart"
