@@ -812,6 +812,16 @@ pub fn process_event(
                                 platform.request_redraw();
                             }
                         }
+                        // A serverless build: the button carries the local
+                        // profile, and it is the way into its settings —
+                        // the same thing the gear does on a signed-out one.
+                        #[cfg(not(feature = "cloud"))]
+                        {
+                            let skeleton_active = chart.panel_app.user_settings_state.profile_manager_mandatory;
+                            if !skeleton_active {
+                                chart.open_user_settings();
+                            }
+                        }
                         return;
                     }
                     ChromeHit::NewsButton | ChromeHit::DownloadButton => {

@@ -19,7 +19,9 @@ mod agent;
 mod app_state;
 mod chrome;
 pub mod keychain;
-// wired by the MLC coordinator
+// wired by the MLC coordinator; comes with `server` only, together with the
+// engine and the SQLCipher file it is the I/O for
+#[cfg(feature = "server")]
 #[allow(dead_code)]
 pub mod messenger_io;
 mod platform;
@@ -6717,10 +6719,15 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // not use device codes), never the entitlements answer. A `watch::Receiver::borrow()` peek is a channel read,
             // not network IO, so it costs nothing to keep exact every frame
             // rather than only at boot and at the login/logout instant.
-            let account_signed_in = matches!(
-                *self.updater_handle.auth_rx.borrow(),
-                mlc_updater::AuthStatus::LoggedIn { .. }
-            );
+            // A serverless build has no account to sign into: there is
+            // never a signed-in session, whatever an old token store still
+            // holds, and the local capabilities a server build grants a
+            // signed-in caller are granted by the build itself.
+            let account_signed_in = cfg!(feature = "cloud")
+                && matches!(
+                    *self.updater_handle.auth_rx.borrow(),
+                    mlc_updater::AuthStatus::LoggedIn { .. }
+                );
             // Sign-in completed → system event (owner ask 2026-09-05, scope
             // §8): edge off the same `auth_rx` channel `account_signed_in`/
             // `account_label` read via plain `.borrow()` above/below —
@@ -6738,7 +6745,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // find the "changed" bit already consumed by the
             // `borrow_and_update()` this match already does.
             let (newly_signed_in_as, just_signed_out): (Option<String>, bool) =
-                if self.updater_handle.auth_rx.has_changed().unwrap_or(false) {
+                if cfg!(feature = "cloud") && self.updater_handle.auth_rx.has_changed().unwrap_or(false) {
                     match &*self.updater_handle.auth_rx.borrow_and_update() {
                         mlc_updater::AuthStatus::LoggedIn { display_name, .. } => (Some(display_name.clone()), false),
                         mlc_updater::AuthStatus::NotLoggedIn => (None, true),
@@ -6802,10 +6809,13 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // Agent API listener start/stop: the port only ever binds for a
             // signed-in session with the Server-tab toggle on — never at
             // boot, regardless of the toggle (agent-api-auth-and-secret-
-            // store plan, piece 4). `bind_with_reuse`'s own retry loop
+            // store plan, piece 4). A serverless build has no sign-in: there
+            // the toggle alone decides, the API being the profile's own.
+            // `bind_with_reuse`'s own retry loop
             // tolerates the brief window where a just-stopped listener's
             // socket has not yet been released by the OS.
-            let want_agent_listener = account_signed_in && self.core.user().server_enabled();
+            let want_agent_listener = (account_signed_in || !cfg!(feature = "cloud"))
+                && self.core.user().server_enabled();
             if want_agent_listener && self.listener_handle.is_none() {
                 // Cloned out of `self.agent_state` (rather than matched by
                 // `ref`) so the borrow ends here — `system_event_window_mut`
@@ -6866,13 +6876,17 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // strip cannot disagree with the settings modal about who is
             // signed in — one source, two readers.
             let (account_label, account_provider): (Option<String>, Option<String>) =
-                match &*self.updater_handle.auth_rx.borrow() {
-                    mlc_updater::AuthStatus::LoggedIn {
-                        display_name,
-                        provider,
-                        ..
-                    } => (Some(display_name.clone()), Some(provider.clone())),
-                    _ => (None, None),
+                if cfg!(feature = "cloud") {
+                    match &*self.updater_handle.auth_rx.borrow() {
+                        mlc_updater::AuthStatus::LoggedIn {
+                            display_name,
+                            provider,
+                            ..
+                        } => (Some(display_name.clone()), Some(provider.clone())),
+                        _ => (None, None),
+                    }
+                } else {
+                    (None, None)
                 };
             // An installed update waiting for a restart: the chrome's download
             // button becomes a restart glyph in the accent, and it stays that
@@ -6936,12 +6950,13 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                 // (alerts-account-wide-and-telegram-delivery plan §3) —
                 // native delivery is "own bot, signed-in, vault-backed".
                 pw.chart.panel_app.alert_settings_state.account_signed_in = account_signed_in;
-                // `Server` tab is not drawn while signed out
-                // (`UserSettingsTab::visible`) — force off it here too, so a
-                // sign-out that happens while the tab is open does not leave
-                // `active_tab` pointing at a tab the rail no longer shows
-                // (agent-api-auth-and-secret-store plan, piece 4).
+                // `Server` tab is not drawn while signed out on a server
+                // build (`UserSettingsTab::visible`) — force off it here
+                // too, so a sign-out that happens while the tab is open does
+                // not leave `active_tab` pointing at a tab the rail no longer
+                // shows (agent-api-auth-and-secret-store plan, piece 4).
                 if !account_signed_in
+                    && cfg!(feature = "cloud")
                     && pw.chart.panel_app.user_settings_state.active_tab
                         == mlc_app_layout::ui::modal_settings::UserSettingsTab::Server
                 {
@@ -6979,8 +6994,17 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                     account_label.clone().unwrap_or_default();
                 pw.chart.panel_app.user_settings_state.account_provider =
                     account_provider.clone().unwrap_or_default();
-                if pw.chrome_state.account_label != account_label {
-                    pw.chrome_state.account_label = account_label.clone();
+                // The header's user button. A server build carries the
+                // signed-in account there; a serverless one has no account,
+                // so it carries the local profile — the name its owner gave
+                // it.
+                let header_label = if cfg!(feature = "cloud") {
+                    account_label.clone()
+                } else {
+                    Some(pw.chart.panel_app.user_settings_state.profile_display_name.clone())
+                };
+                if pw.chrome_state.account_label != header_label {
+                    pw.chrome_state.account_label = header_label;
                     pw.window.request_redraw();
                 }
                 pw.chrome_state.account_provider = account_provider.clone();

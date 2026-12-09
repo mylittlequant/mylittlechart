@@ -11,10 +11,8 @@ use mlc_core::state::icons::icon_svg;
 use mlc_app_layout::ui::widgets::{
     draw_input, draw_input_cursor, InputConfig, WidgetState, WidgetTheme,
 };
-// Only the account button (cloud builds) fits a label with an ellipsis today.
-#[cfg(feature = "cloud")]
+// Only the user button fits a label with an ellipsis today.
 use mlc_app_layout::ui::widgets::fit_text_to_width;
-#[cfg(feature = "cloud")]
 use mlc_core::HeaderAccountDisplay;
 
 use super::types::{
@@ -44,17 +42,14 @@ const NEW_TAB_BUTTON_WIDTH: f64 = 28.0;
 /// Icon-sized cloud buttons (Web flavor, cloud builds).
 #[cfg(feature = "cloud")]
 const CLOUD_ICON_BUTTON_WIDTH: f64 = 30.0;
-/// Signed-in header user button (owner ruling 2026-09-10) — mirrored from
+/// The header's user button (owner ruling 2026-09-10) — mirrored from
 /// `logic.rs`'s copies of the same constants, which the layout half reads;
 /// this file only needs the ones it actually draws by (the cap itself is
 /// `logic.rs`'s concern — `positions_account_w` already resolves the final
 /// width, this file just lays out avatar/gap/text inside it). See
 /// `logic.rs`'s doc comments for the "no empty space, no chevron" rationale.
-#[cfg(feature = "cloud")]
 const USER_BUTTON_AVATAR_D: f64 = 20.0;
-#[cfg(feature = "cloud")]
 const USER_BUTTON_PAD: f64 = 8.0;
-#[cfg(feature = "cloud")]
 const USER_BUTTON_GAP: f64 = 6.0;
 const TAB_LEFT_MARGIN: f64 = 4.0;
 // Real separation between tabs so compressed neighbors never appear to
@@ -98,8 +93,8 @@ struct ButtonPositions {
     menu_left: f64,
     /// Only valid for Native flavor.
     new_window_left: f64,
-    /// Web flavor: left edge of the "Sign in" / account button (cloud builds).
-    #[cfg(feature = "cloud")]
+    /// Left edge of the user button (the "Sign in" pill on a cloud build
+    /// that is signed out).
     login_left: f64,
     #[cfg(feature = "cloud")]
     download_left: f64,
@@ -111,14 +106,14 @@ impl ButtonPositions {
     /// `update_w` is `logic::update_button_width`'s answer — zero when the
     /// update control is not drawn, which closes its slot up. `signed_in`
     /// closes the gear's own slot the same way (`logic::gear_width`) and
-    /// `account_w` — `logic::positions_account_w`'s answer — sizes the
-    /// account button into it (content-sized, owner ruling 2026-09-10).
+    /// `account_w` — `logic::positions_account_w`'s answer — sizes the user
+    /// button into it (content-sized, owner ruling 2026-09-10).
     fn compute(
         width: f64,
         flavor: ChromeFlavor,
         #[allow(unused)] update_w: f64,
         signed_in: bool,
-        #[allow(unused)] account_w: f64,
+        account_w: f64,
     ) -> Self {
         let gear_w = super::logic::gear_width(signed_in);
         match flavor {
@@ -130,10 +125,9 @@ impl ButtonPositions {
                 let mascot_left       = close_window_left - MASCOT_BUTTON_WIDTH;
                 let menu_left         = mascot_left - gear_w;
                 let new_window_left   = menu_left - NEW_WINDOW_BUTTON_WIDTH;
-                // Native cloud cluster, left of "new window": "Sign in"/
-                // account, then Download / News — see the same computation
+                // The user button, then on a cloud build its cluster left of
+                // "new window": Download / News — see the same computation
                 // in `logic.rs`, which the hit test reads.
-                #[cfg(feature = "cloud")]
                 let login_left = new_window_left - account_w;
                 #[cfg(feature = "cloud")]
                 let download_left = login_left - update_w;
@@ -141,7 +135,6 @@ impl ButtonPositions {
                 let news_left = download_left - CLOUD_ICON_BUTTON_WIDTH;
                 Self {
                     close_x, maximize_x, minimize_x, close_window_left, menu_left, new_window_left,
-                    #[cfg(feature = "cloud")]
                     login_left,
                     #[cfg(feature = "cloud")]
                     download_left,
@@ -150,10 +143,10 @@ impl ButtonPositions {
                 }
             }
             ChromeFlavor::Web => {
-                // Web: right-to-left — gear, "Sign in"/account, Download,
-                // News. Gear is zero-width while signed in, which hides it.
+                // Web: right-to-left — the gear, the user button, then on a
+                // cloud build Download and News. Gear is zero-width while
+                // signed in, which is what hides it.
                 let menu_left = width - gear_w;
-                #[cfg(feature = "cloud")]
                 let login_left = menu_left - account_w;
                 #[cfg(feature = "cloud")]
                 let download_left = login_left - update_w;
@@ -166,7 +159,6 @@ impl ButtonPositions {
                     close_window_left: 0.0,
                     menu_left,
                     new_window_left:   0.0,
-                    #[cfg(feature = "cloud")]
                     login_left,
                     #[cfg(feature = "cloud")]
                     download_left,
@@ -195,15 +187,14 @@ pub fn update_tab_widths(
     width: f64,
     input_coord: &std::cell::RefCell<uzor::input::InputCoordinator>,
 ) {
-    // The signed-in account button's nick text width — measured here (the
-    // one place in the chrome pipeline with a live `ctx`) and cached on
-    // `ChromeState` so `logic::account_button_width` (layout) and
-    // `draw_account_button` (paint) read the exact same number instead of
-    // each measuring it themselves and risking disagreement, same
-    // discipline `tab_widths` below already holds. Must happen before
-    // `fit_tab_widths` below: `tabs_right_limit` reads the account button's
-    // width through `logic::positions_account_w`, which reads this field.
-    #[cfg(feature = "cloud")]
+    // The user button's nick text width — measured here (the one place in
+    // the chrome pipeline with a live `ctx`) and cached on `ChromeState` so
+    // `logic::account_button_width` (layout) and `draw_account_button`
+    // (paint) read the exact same number instead of each measuring it
+    // themselves and risking disagreement, same discipline `tab_widths`
+    // below already holds. Must happen before `fit_tab_widths` below:
+    // `tabs_right_limit` reads the user button's width through
+    // `logic::positions_account_w`, which reads this field.
     {
         let label = state.account_label.as_deref().unwrap_or("");
         ctx.set_font("600 12px sans-serif");
@@ -621,7 +612,6 @@ pub fn render(
                 // the web strip went on inviting a signed-in visitor to sign
                 // in even after the shell started publishing the label
                 // (owner, 2026-09-04). One body, so they cannot drift again.
-                #[cfg(feature = "cloud")]
                 draw_account_button(ctx, state, c, &bp);
 
                 // Cloud icon buttons: Download / News (left of Sign in) —
@@ -637,7 +627,6 @@ pub fn render(
                 // the web strip went on inviting a signed-in visitor to sign
                 // in even after the shell started publishing the label
                 // (owner, 2026-09-04). One body, so they cannot drift again.
-                #[cfg(feature = "cloud")]
                 draw_account_button(ctx, state, c, &bp);
 
                 // Cloud icon buttons: Download / News (left of Sign in) —
@@ -1052,7 +1041,6 @@ fn draw_rect_outline(ctx: &mut dyn RenderContext, x: f64, y: f64, w: f64, h: f64
 /// Shared by both flavors deliberately. This lived as two copies that
 /// disagreed — the web one ignored `account_label` entirely — which is exactly
 /// the drift a duplicated widget produces.
-#[cfg(feature = "cloud")]
 fn draw_account_button(
     ctx: &mut dyn MlcRenderContext,
     state: &ChromeState,
@@ -1064,6 +1052,28 @@ fn draw_account_button(
     let inset_x = 2.0;
     let inset_y = 4.0;
     let btn_w = super::logic::positions_account_w(state);
+
+    // A bare gear: the settings icon alone, the glyph the standalone menu
+    // button wears on a cloud build that is signed out. It is the chosen
+    // look, or the stand-in for a nick with no name behind it.
+    if signed_in && super::logic::is_bare_gear(state.header_account_display, state.account_nick_text_w) {
+        if hovered {
+            ctx.set_fill_color(&c.button_hover);
+            ctx.fill_rounded_rect(
+                bp.login_left + inset_x,
+                inset_y,
+                btn_w - inset_x * 2.0,
+                CHROME_HEIGHT - inset_y * 2.0,
+                7.0,
+            );
+        }
+        if let Some(svg) = icon_svg("settings") {
+            let icon_x = bp.login_left + (btn_w - 18.0) / 2.0;
+            let icon_y = (CHROME_HEIGHT - 18.0) / 2.0;
+            draw_svg_icon(ctx, svg, icon_x, icon_y, 18.0, 18.0, &c.icon_normal);
+        }
+        return;
+    }
 
     if let Some(label) = state.account_label.as_deref().filter(|_| signed_in) {
         if hovered {
@@ -1116,43 +1126,47 @@ fn draw_account_button(
         return;
     }
 
-    // Signed out: the single accent CTA in the strip, unchanged.
-    let cta = if hovered { &c.cta_bg_hover } else { &c.cta_bg };
-    ctx.set_fill_color(cta);
-    ctx.fill_rounded_rect(
-        bp.login_left + inset_x,
-        inset_y,
-        btn_w - inset_x * 2.0,
-        CHROME_HEIGHT - inset_y * 2.0,
-        7.0,
-    );
-    ctx.set_fill_color(contrasting_text_color(cta));
-    let label = "Sign in";
-    ctx.set_font("600 12px sans-serif");
-    ctx.set_text_baseline(TextBaseline::Middle);
-    // The button's width never grows with the label (`btn_w` is a fixed
-    // cap, mirrored in logic.rs's `ButtonPositions`) — a long account
-    // nickname does not push the News/Download icons. What used to go wrong
-    // is the fit: centring `label` on the button's midpoint and relying on
-    // `clip_rect` to hide the overrun clips it on BOTH sides symmetrically
-    // (owner report 2026-09-05) instead of shortening it. A label that fits
-    // stays centred like "Sign in" always has; one that doesn't is fit to
-    // the padded width with an ellipsis and left-aligned, the same rule
-    // `fit_text_to_width` applies to every other fitted label in the app.
-    const TEXT_PADDING_X: f64 = 6.0;
-    let max_text_w = (btn_w - TEXT_PADDING_X * 2.0).max(0.0);
-    let text_w = ctx.measure_text(label);
-    ctx.save();
-    ctx.clip_rect(bp.login_left, 0.0, btn_w, CHROME_HEIGHT);
-    if text_w <= max_text_w {
-        ctx.set_text_align(TextAlign::Center);
-        ctx.fill_text(label, bp.login_left + btn_w / 2.0, CHROME_HEIGHT / 2.0);
-    } else {
-        let fitted = fit_text_to_width(ctx, label, max_text_w);
-        ctx.set_text_align(TextAlign::Left);
-        ctx.fill_text(&fitted, bp.login_left + TEXT_PADDING_X, CHROME_HEIGHT / 2.0);
+    // Signed out: the single accent CTA in the strip, unchanged. Only a
+    // cloud build has a sign-in to offer.
+    #[cfg(feature = "cloud")]
+    {
+        let cta = if hovered { &c.cta_bg_hover } else { &c.cta_bg };
+        ctx.set_fill_color(cta);
+        ctx.fill_rounded_rect(
+            bp.login_left + inset_x,
+            inset_y,
+            btn_w - inset_x * 2.0,
+            CHROME_HEIGHT - inset_y * 2.0,
+            7.0,
+        );
+        ctx.set_fill_color(contrasting_text_color(cta));
+        let label = "Sign in";
+        ctx.set_font("600 12px sans-serif");
+        ctx.set_text_baseline(TextBaseline::Middle);
+        // The button's width never grows with the label (`btn_w` is a fixed
+        // cap, mirrored in logic.rs's `ButtonPositions`) — a long account
+        // nickname does not push the News/Download icons. What used to go wrong
+        // is the fit: centring `label` on the button's midpoint and relying on
+        // `clip_rect` to hide the overrun clips it on BOTH sides symmetrically
+        // (owner report 2026-09-05) instead of shortening it. A label that fits
+        // stays centred like "Sign in" always has; one that doesn't is fit to
+        // the padded width with an ellipsis and left-aligned, the same rule
+        // `fit_text_to_width` applies to every other fitted label in the app.
+        const TEXT_PADDING_X: f64 = 6.0;
+        let max_text_w = (btn_w - TEXT_PADDING_X * 2.0).max(0.0);
+        let text_w = ctx.measure_text(label);
+        ctx.save();
+        ctx.clip_rect(bp.login_left, 0.0, btn_w, CHROME_HEIGHT);
+        if text_w <= max_text_w {
+            ctx.set_text_align(TextAlign::Center);
+            ctx.fill_text(label, bp.login_left + btn_w / 2.0, CHROME_HEIGHT / 2.0);
+        } else {
+            let fitted = fit_text_to_width(ctx, label, max_text_w);
+            ctx.set_text_align(TextAlign::Left);
+            ctx.fill_text(&fitted, bp.login_left + TEXT_PADDING_X, CHROME_HEIGHT / 2.0);
+        }
+        ctx.restore();
     }
-    ctx.restore();
 }
 
 /// Cloud icon buttons — Download, News (left of "Sign in") — one drawing for

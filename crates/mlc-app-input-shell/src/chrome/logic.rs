@@ -2,7 +2,6 @@
 
 use uzor::WidgetId;
 use mlc_core::i18n::{TooltipKey, current_language};
-#[cfg(feature = "cloud")]
 use mlc_core::HeaderAccountDisplay;
 
 use super::types::{
@@ -23,7 +22,7 @@ const NEW_TAB_BUTTON_WIDTH: f64 = 28.0;
 /// Gold "Sign in" text button (Web flavor, cloud builds).
 #[cfg(feature = "cloud")]
 const LOGIN_BUTTON_WIDTH: f64 = 68.0;
-/// Signed-in header user button (owner ruling 2026-09-10, revised same day
+/// The header's user button (owner ruling 2026-09-10, revised same day
 /// after review): content-sized — avatar + gap + nick text, plus the
 /// toolkit's normal button padding on both sides, exactly like every
 /// `auto_btn_width`-sized button elsewhere in the app. No empty space, no
@@ -31,28 +30,33 @@ const LOGIN_BUTTON_WIDTH: f64 = 68.0;
 /// the nick is clipped with the existing ellipsis logic
 /// (`fit_text_to_width`, same as the signed-out CTA below), so the button
 /// never grows the tab strip out of its slot.
-#[cfg(feature = "cloud")]
+///
+/// The button is in every build: a cloud one shows the signed-in account,
+/// a serverless one the local profile — the name the person gave it.
 const USER_BUTTON_MAX_WIDTH: f64 = 180.0;
-/// Avatar circle diameter inside the signed-in button (`AvatarAndNick` /
+/// Avatar circle diameter inside the button (`AvatarAndNick` /
 /// `AvatarOnly` modes) — mirrored in render.rs, which draws it.
-#[cfg(feature = "cloud")]
 const USER_BUTTON_AVATAR_D: f64 = 20.0;
-/// Padding on BOTH sides of the signed-in button's content — the toolkit's
+/// Padding on BOTH sides of the button's content — the toolkit's
 /// own `auto_btn_width`/`ButtonConfig` default `padding_x` (mlc-app-layout's
 /// `ui/widgets/button.rs`), reused here so this button sizes by the exact
 /// same rule the owner asked for ("the normal button padding").
-#[cfg(feature = "cloud")]
 const USER_BUTTON_PAD: f64 = 8.0;
 /// Gap between the avatar circle and the nick text (`AvatarAndNick` mode) —
 /// the toolkit's own `ButtonConfig` default icon-to-text gap.
-#[cfg(feature = "cloud")]
 const USER_BUTTON_GAP: f64 = 6.0;
 /// `HeaderAccountDisplay::AvatarOnly` button width — a fixed icon-button
 /// size (owner spec: "a 28 px button with just the circle"), not derived
 /// from `USER_BUTTON_PAD`/`USER_BUTTON_AVATAR_D` (that formula's padding is
 /// sized for a padded text button, not a bare icon slot).
-#[cfg(feature = "cloud")]
 const USER_BUTTON_AVATAR_ONLY_WIDTH: f64 = 28.0;
+/// The signed-out width: the "Sign in" pill on a cloud build. A serverless
+/// build has no account to sign out of — the label is always the local
+/// profile's — so there is nothing to size.
+#[cfg(feature = "cloud")]
+const SIGNED_OUT_BUTTON_WIDTH: f64 = LOGIN_BUTTON_WIDTH;
+#[cfg(not(feature = "cloud"))]
+const SIGNED_OUT_BUTTON_WIDTH: f64 = 0.0;
 /// Icon-sized cloud buttons (Web flavor, cloud builds).
 #[cfg(feature = "cloud")]
 const CLOUD_ICON_BUTTON_WIDTH: f64 = 30.0;
@@ -116,22 +120,23 @@ pub(crate) fn update_button_width(update: ChromeUpdate, flavor: ChromeFlavor) ->
     }
 }
 
-/// Gear (settings) button's width for layout — zero while signed in: the
-/// gear is then hidden and its slot belongs to the widened user button
-/// instead (owner ruling 2026-09-10). Unconditional on `cloud` — without
-/// that feature `account_label` is always `None`, so this is always
-/// [`MENU_BUTTON_WIDTH`] there. Same "reads as zero when it doesn't apply"
-/// shape [`update_button_width`] already uses for the update control.
+/// Gear (settings) button's width for layout — zero while the user button
+/// carries a label: the gear is then hidden and its slot belongs to the
+/// widened user button instead (owner ruling 2026-09-10). Only a cloud build
+/// signed out has no label, so only there does the gear stand on its own.
+/// Same "reads as zero when it doesn't apply" shape
+/// [`update_button_width`] already uses for the update control.
 pub(crate) fn gear_width(signed_in: bool) -> f64 {
     if signed_in { 0.0 } else { MENU_BUTTON_WIDTH }
 }
 
-/// The account button's width — [`LOGIN_BUTTON_WIDTH`] while signed out
-/// (the fixed CTA pill), content-sized while signed in per `display`
-/// (owner ruling 2026-09-10: no empty space, no chevron): avatar + gap +
-/// nick, or nick alone, or a bare avatar slot — capped at
-/// [`USER_BUTTON_MAX_WIDTH`], past which the nick clips with an ellipsis
-/// (`draw_account_button` applies the same cap to decide when to fit).
+/// The user button's width — [`SIGNED_OUT_BUTTON_WIDTH`] while signed out
+/// on a cloud build (the fixed CTA pill), content-sized while a label is
+/// carried per `display` (owner ruling 2026-09-10: no empty space, no
+/// chevron): a gear, or avatar + gap + nick, or nick alone, or a bare avatar
+/// slot — capped at [`USER_BUTTON_MAX_WIDTH`], past which the nick clips
+/// with an ellipsis (`draw_account_button` applies the same cap to decide
+/// when to fit).
 ///
 /// `nick_text_w` is the CALLER's already-measured value (`ChromeState::
 /// account_nick_text_w`, cached once per frame in `update_tab_widths`) —
@@ -139,39 +144,44 @@ pub(crate) fn gear_width(signed_in: bool) -> f64 {
 /// for the same reason [`update_button_width`] takes a resolved width
 /// rather than measuring anything itself: the painter and the hit test must
 /// always agree, and a width computed twice is a width that can disagree.
-#[cfg(feature = "cloud")]
 pub(crate) fn account_button_width(signed_in: bool, display: HeaderAccountDisplay, nick_text_w: f64) -> f64 {
     if !signed_in {
-        return LOGIN_BUTTON_WIDTH;
+        return SIGNED_OUT_BUTTON_WIDTH;
+    }
+    if is_bare_gear(display, nick_text_w) {
+        return MENU_BUTTON_WIDTH;
     }
     match display {
         HeaderAccountDisplay::AvatarOnly => USER_BUTTON_AVATAR_ONLY_WIDTH,
         HeaderAccountDisplay::NickOnly => {
             (USER_BUTTON_PAD * 2.0 + nick_text_w).min(USER_BUTTON_MAX_WIDTH)
         }
-        HeaderAccountDisplay::AvatarAndNick => {
+        // A bare gear never gets here; what is left is avatar and nick.
+        HeaderAccountDisplay::Gear | HeaderAccountDisplay::AvatarAndNick => {
             (USER_BUTTON_PAD * 2.0 + USER_BUTTON_AVATAR_D + USER_BUTTON_GAP + nick_text_w)
                 .min(USER_BUTTON_MAX_WIDTH)
         }
     }
 }
 
-/// [`account_button_width`]'s answer for the CURRENT `state`, or
-/// [`LOGIN_BUTTON_WIDTH`]-equivalent zero-cost stand-in (`0.0`) on a build
-/// without `cloud` — same "always resolve one scalar, dummy outside cloud"
-/// shape [`positions_update_w`] already uses, so `ButtonPositions::compute`
-/// (both this file and render.rs's copy) can take a single plain `f64`
-/// instead of needing `HeaderAccountDisplay`/measured-width parameters of
-/// its own on a build where the account button does not even exist.
-pub(crate) fn positions_account_w(#[allow(unused)] state: &ChromeState) -> f64 {
-    #[cfg(feature = "cloud")]
-    {
-        account_button_width(state.account_label.is_some(), state.header_account_display, state.account_nick_text_w)
+/// Whether the user button is the bare gear: chosen so, or a nick with no
+/// name behind it — a profile nobody has named yet has nothing else to show.
+/// The layout ([`account_button_width`]) and the painter read it alike.
+pub(crate) fn is_bare_gear(display: HeaderAccountDisplay, nick_text_w: f64) -> bool {
+    match display {
+        HeaderAccountDisplay::Gear => true,
+        HeaderAccountDisplay::NickOnly => nick_text_w <= 0.0,
+        _ => false,
     }
-    #[cfg(not(feature = "cloud"))]
-    {
-        0.0
-    }
+}
+
+/// [`account_button_width`]'s answer for the CURRENT `state`. It is zero
+/// only on a cloud build that is signed out past its CTA — never on a
+/// serverless one, where the label is always the local profile's — so
+/// `ButtonPositions::compute` (both this file and render.rs's copy) takes a
+/// single plain `f64`.
+pub(crate) fn positions_account_w(state: &ChromeState) -> f64 {
+    account_button_width(state.account_label.is_some(), state.header_account_display, state.account_nick_text_w)
 }
 
 struct ButtonPositions {
@@ -182,13 +192,13 @@ struct ButtonPositions {
     mascot_left: f64,
     menu_left: f64,
     new_window_left: f64,
-    /// Web flavor: left edge of the "Sign in" / account button (cloud builds).
-    #[cfg(feature = "cloud")]
+    /// Left edge of the user button (the "Sign in" pill on a cloud build
+    /// that is signed out).
     login_left: f64,
-    /// Web flavor: Download button (cloud builds).
+    /// Download button (cloud builds).
     #[cfg(feature = "cloud")]
     download_left: f64,
-    /// Web flavor: News button (cloud builds).
+    /// News button (cloud builds).
     #[cfg(feature = "cloud")]
     news_left: f64,
 }
@@ -197,14 +207,14 @@ impl ButtonPositions {
     /// `update_w` is [`update_button_width`]'s answer — zero when the
     /// update control is not drawn, which closes its slot up. `signed_in`
     /// closes the gear's own slot the same way (via [`gear_width`]) and
-    /// `account_w` — [`positions_account_w`]'s answer — sizes the account
+    /// `account_w` — [`positions_account_w`]'s answer — sizes the user
     /// button into it (content-sized, owner ruling 2026-09-10).
     fn compute(
         width: f64,
         flavor: ChromeFlavor,
         #[allow(unused)] update_w: f64,
         signed_in: bool,
-        #[allow(unused)] account_w: f64,
+        account_w: f64,
     ) -> Self {
         let close_x           = width - BUTTON_WIDTH;
         let maximize_x        = width - BUTTON_WIDTH * 2.0;
@@ -222,9 +232,15 @@ impl ButtonPositions {
             // zero-width while signed in, which is what hides it.
             ChromeFlavor::Web => width - gear_w,
         };
-        // Cloud builds: right-to-left — gear, "Sign in"/account, Download,
-        // News. Native and Web share this cluster: News is server-published
-        // content, unrelated to whether the surface is a tab or a window, and
+        // The user button, left of the window controls on Native and of
+        // the gear on Web.
+        let login_left = match flavor {
+            ChromeFlavor::Web => menu_left - account_w,
+            ChromeFlavor::Native => new_window_left - account_w,
+        };
+        // Cloud builds carry on right-to-left — Download, then News. Native
+        // and Web share this cluster: News is server-published content,
+        // unrelated to whether the surface is a tab or a window, and
         // Download is the same release manifest the in-process updater
         // already reads, re-verbed on native from "download a binary" to
         // "install this update".
@@ -238,24 +254,10 @@ impl ButtonPositions {
         // this 2026-09-04: Restart's left half opened the blog, and the tab
         // strip ran under the widened button instead of collapsing).
         #[cfg(feature = "cloud")]
-        let (login_left, download_left, news_left) = match flavor {
-            ChromeFlavor::Web => {
-                let login = menu_left - account_w;
-                let dl = login - update_w;
-                let ne = dl - CLOUD_ICON_BUTTON_WIDTH;
-                (login, dl, ne)
-            }
-            ChromeFlavor::Native => {
-                let login = new_window_left - account_w;
-                let dl = login - update_w;
-                let ne = dl - CLOUD_ICON_BUTTON_WIDTH;
-                (login, dl, ne)
-            }
-        };
+        let (download_left, news_left) = (login_left - update_w, login_left - update_w - CLOUD_ICON_BUTTON_WIDTH);
         Self {
             close_x, maximize_x, minimize_x, close_window_left, mascot_left,
             menu_left, new_window_left,
-            #[cfg(feature = "cloud")]
             login_left,
             #[cfg(feature = "cloud")]
             download_left,
@@ -292,13 +294,13 @@ pub fn tabs_right_limit(width: f64, state: &ChromeState) -> f64 {
             #[cfg(feature = "cloud")]
             { bp.news_left }
             #[cfg(not(feature = "cloud"))]
-            { bp.new_window_left }
+            { bp.login_left }
         }
         ChromeFlavor::Web => {
             #[cfg(feature = "cloud")]
             { bp.news_left }
             #[cfg(not(feature = "cloud"))]
-            { bp.menu_left }
+            { bp.login_left }
         }
     }
 }
@@ -430,6 +432,12 @@ pub fn hit_test(x: f64, y: f64, width: f64, height: f64, state: &ChromeState) ->
                 // == mascot_left), this guard just says so explicitly.
                 if !signed_in && x >= bp.menu_left && x < bp.mascot_left { return ChromeHit::MenuButton; }
                 if x >= bp.new_window_left   && x < bp.menu_left         { return ChromeHit::NewWindowButton; }
+                // The user button stands in every build; on a cloud one the
+                // shared helper below already covers its band.
+                #[cfg(not(feature = "cloud"))]
+                if x >= bp.login_left && x < bp.new_window_left {
+                    return ChromeHit::LoginButton;
+                }
                 #[cfg(feature = "cloud")]
                 if let Some(hit) = cloud_button_hit_test(x, &bp, bp.new_window_left) {
                     return hit;
@@ -440,6 +448,10 @@ pub fn hit_test(x: f64, y: f64, width: f64, height: f64, state: &ChromeState) ->
                 // buttons. Hidden while signed in (owner ruling 2026-09-10) —
                 // see the Native arm's comment above.
                 if !signed_in && x >= bp.menu_left { return ChromeHit::MenuButton; }
+                #[cfg(not(feature = "cloud"))]
+                if x >= bp.login_left && x < bp.menu_left {
+                    return ChromeHit::LoginButton;
+                }
                 #[cfg(feature = "cloud")]
                 if let Some(hit) = cloud_button_hit_test(x, &bp, bp.menu_left) {
                     return hit;

@@ -25,19 +25,20 @@ mlc-vault = { version = "0.5.656", path = "../mlc-vault", package = "mylittlecha
 mlc-app-layout = { version = "0.5.656", path = "../mlc-app-layout", package = "mylittlechart-app-layout" }
 # `messenger_io.rs`'s own I/O glue over `mlc_messenger::driver::MessengerDriver`
 # (M15 piece D1/D2) -- not wired into `ChartApp` yet (the MLC coordinator
-# does that separately).
-mlc-messenger = { version = "0.5.656", path = "../mlc-messenger", package = "mylittlechart-messenger" }
+# does that separately). Optional: it comes with `server` only, so a
+# serverless binary links neither the engine nor its SQLCipher.
+mlc-messenger = { version = "0.5.656", path = "../mlc-messenger", package = "mylittlechart-messenger", optional = true }
 # `messenger_io.rs` wraps the vault key it's handed as `Zeroizing<[u8; 32]>`
 # before handing it to `MessengerDriver::new` -- already a direct dependency
 # of `mlc-vault`/`mlc-messenger` themselves, so this adds no new
 # supply-chain surface.
-zeroize = "1"
+zeroize = { version = "1", optional = true }
 # Native messenger file. This shell is not the wasm target. The file holds
 # the engine's sealed records; the engine stays sans-I/O.
 # gate4agent 0.4.8 does not link sqlite. This is the one sqlite in the
-# native binary: SQLCipher, rusqlite 0.40. System OpenSSL comes from
-# `nemo/.cargo/config.toml`. Vendored OpenSSL stays off.
-rusqlite = { version = "0.40", features = ["bundled-sqlcipher"] }
+# native binary: SQLCipher, rusqlite 0.40. System OpenSSL comes from the
+# workspace's cargo config. Vendored OpenSSL stays off.
+rusqlite = { version = "0.40", features = ["bundled-sqlcipher"], optional = true }
 hex.workspace = true
 uzor = { version = "=1.5.57", path = "../../../uzor/uzor" }
 # The native window renders through the uzor render hub, URX family. `urx`
@@ -74,23 +75,33 @@ base64.workspace = true
 winresource = "0.1"
 
 [features]
-# ON by default. Every cloud-facing surface in the graph — the chrome's
-# sign-in/account button, `CloudLoginPhase`, the settings modal's cloud
-# pages — is behind `cloud` in mlc-core/mlc-app/mlc-app-layout/
-# mlc-app-input-shell, and this shell never turned it on: the code was in
-# the tree and compiled out of the shipped binary (found 2026-09-03).
+# OFF by default (2026-12-10): the native binary is the serverless product.
+# There is no central server behind it, so it carries no messenger, no
+# forum, no share links and no webstream: those buttons are compiled out of
+# its toolbars, and the header's user button is the local profile (the name
+# and avatar its owner chose) opening the settings modal.
 #
-# Opt-in is what the web shell does, because `package-app.sh` passes the
-# flag. Nothing in this tree builds the native binary, so an opt-in flag
-# here is a switch no caller ever flips — the same silent strip that hit
-# the wasm stand on 2026-08-31. The OSS lite build is a separate repo
-# (§ oss/prop split), not a feature of this crate; `--no-default-features`
-# stays available for it.
+# Everything that needs the server stays in the tree behind ONE switch. A
+# build that has a server asks for it:
+#
+#     cargo build --release -p mylittlechart --features server
+#
+# `server` turns on `cloud` -- the server-connectivity umbrella the
+# libraries know (mlc-core, mlc-app, mlc-app-layout, mlc-app-input-shell,
+# mlc-app-agent-api) -- and links the native messenger engine with its
+# SQLCipher file (`messenger_io.rs`). The web shell turns `cloud` on by
+# itself, as before.
 #
 # `mlc-cloud` is deliberately absent: it is the wasm transport. Native
 # talks to the server through `mlc-updater` (loopback OAuth + sync), which
 # is an unconditional dependency above.
-default = ["cloud"]
+default = []
+server = [
+    "cloud",
+    "dep:mlc-messenger",
+    "dep:zeroize",
+    "dep:rusqlite",
+]
 cloud = [
     "mlc-core/cloud",
     "mlc-app/cloud",

@@ -1239,8 +1239,11 @@ fn render_general_tab(
     // not even a default one. Below the paid tier (`multi_profile`) and
     // signed out (`account_signed_in`), there is nothing to show here at
     // all: no heading, no radio dot, no name. Signed-in-free and
-    // multi-profile keep this section exactly as before.
-    if state.account_signed_in || state.multi_profile {
+    // multi-profile keep this section exactly as before — and a serverless
+    // build shows it always: it has no account, the profile IS the identity,
+    // named and given an avatar by its owner
+    // (`UserSettingsState::profile_is_own`).
+    if state.profile_is_own() || state.multi_profile {
         ctx.set_font("600 11px sans-serif");
         // A section heading is an accented label, not a warning. The gold it
         // used to be hardcoded to is the mascot theme's `warning` token, which
@@ -1254,6 +1257,14 @@ fn render_general_tab(
         cy = render_profile_section(
             ctx, x, cy, available_w, state, text_color, toolbar_theme, frame_theme,
             current_time_ms, input_coordinator, layer_id, result,
+        );
+        cy += 16.0;
+
+        // What the header's user button shows. The row stands here because on
+        // a serverless build that button is the local profile's own; the
+        // Account tab keeps it beside the nick editor for a signed-in one.
+        cy = render_header_look_row(
+            ctx, x, cy, available_w, state, toolbar_theme, input_coordinator, layer_id, result,
         );
         cy += 16.0;
     }
@@ -1777,7 +1788,7 @@ fn render_single_profile_row(
 
     let name_x = dot_cx + dot_r + 8.0;
     let right_edge = x + available_w;
-    let is_renaming = state.account_signed_in
+    let is_renaming = state.profile_is_own()
         && state.profile_rename_mode
         && state.profile_rename_target_id.as_deref() == Some(id);
 
@@ -1896,15 +1907,22 @@ fn render_single_profile_row(
     } else {
         // Normal display: name, plus the Avatar control. The account
         // nickname editor moved to the Account tab (owner ruling
-        // 2026-09-09, `render_account_nick_row`) — an anonymous identity
-        // has neither a nickname nor an avatar to personalise, so neither
-        // control is drawn for it, no hit ids, nothing for a stray click
-        // to reach.
+        // 2026-09-09, `render_account_nick_row`); whoever's profile this is
+        // to personalise (`profile_is_own`) gets the avatar, and a
+        // serverless build — the profile is its owner's plain name there —
+        // a Rename trigger beside it. Nobody else gets a control, no hit
+        // ids, nothing for a stray click to reach.
         let avail_btns = (right_edge - name_x).max(0.0);
-        let avatar = state.account_signed_in.then(|| {
+        let avatar = state.profile_is_own().then(|| {
             let label = UserSettingsKey::BtnAvatar.get(current_language());
             ctx.set_font("11px sans-serif");
             let w = auto_btn_width(ctx, label, "11px sans-serif", btn_padding_x, btn_min_w).min(avail_btns.max(btn_min_w));
+            (label, w)
+        });
+        let rename = (!cfg!(feature = "cloud")).then(|| {
+            let label = UserSettingsKey::BtnRename.get(current_language());
+            ctx.set_font("11px sans-serif");
+            let w = auto_btn_width(ctx, label, "11px sans-serif", btn_padding_x, btn_min_w).min(avail_btns.max(btn_min_w) / 2.0);
             (label, w)
         });
 
@@ -1915,38 +1933,28 @@ fn render_single_profile_row(
         ctx.fill_text(&state.profile_display_name, name_x, row_cy);
 
         // Right-aligned — the nickname button used to sit here too; it now
-        // lives on the Account tab (`render_account_nick_row`), so Avatar is
-        // the only control this row ever draws.
+        // lives on the Account tab (`render_account_nick_row`).
         let avatar_w = avatar.map(|(_, w)| w).unwrap_or(0.0);
+        let rename_w = rename.map(|(_, w)| w).unwrap_or(0.0);
         let avatar_btn_x = right_edge - avatar_w;
+        let rename_btn_x = avatar_btn_x - btn_gap - rename_w;
         let btn_y = y + (profile_row_h - btn_h) / 2.0;
 
         if let Some((avatar_label, avatar_w)) = avatar {
             let toggle_hover_id = format!("profile_avatar_toggle:{}", id);
             let is_hovered = state.hovered_item_id.as_deref() == Some(toggle_hover_id.as_str());
-            let bg = if is_hovered {
-                mlc_core::apply_opacity(&toolbar_theme.item_text, 0.12)
-            } else {
-                toolbar_theme.item_bg_hover.clone()
-            };
-            ctx.set_fill_color(&bg);
-            ctx.fill_rounded_rect(avatar_btn_x, btn_y, avatar_w, btn_h, 3.0);
-            ctx.set_stroke_color(&toolbar_theme.separator);
-            ctx.set_stroke_width(1.0);
-            ctx.stroke_rounded_rect(avatar_btn_x, btn_y, avatar_w, btn_h, 3.0);
-            ctx.set_font("11px sans-serif");
-            ctx.set_fill_color(&mlc_core::apply_opacity(&toolbar_theme.item_text, if is_hovered { 0.95 } else { 0.7 }));
-            ctx.set_text_align(TextAlign::Center);
-            ctx.set_text_baseline(TextBaseline::Middle);
-            ctx.fill_text(fit_text_to_width(ctx, avatar_label, avatar_w - btn_padding_x).as_str(), avatar_btn_x + avatar_w / 2.0, btn_y + btn_h / 2.0);
-            ctx.set_text_align(TextAlign::Left);
+            draw_profile_row_button(
+                ctx, &toggle_hover_id, avatar_label, avatar_btn_x, btn_y, avatar_w, btn_h,
+                is_hovered, toolbar_theme, input_coordinator, layer_id, result,
+            );
+        }
 
-            result.content_items.push((toggle_hover_id.clone(), WidgetRect::new(avatar_btn_x, btn_y, avatar_w, btn_h)));
-            input_coordinator.register_on_layer(
-                format!("user_settings:{}", toggle_hover_id).as_str(),
-                uzor::types::Rect::new(avatar_btn_x, btn_y, avatar_w, btn_h),
-                Sense::CLICK | Sense::HOVER,
-                layer_id,
+        if let Some((rename_label, rename_w)) = rename {
+            let toggle_hover_id = format!("profile_rename:{}", id);
+            let is_hovered = state.hovered_item_id.as_deref() == Some(toggle_hover_id.as_str());
+            draw_profile_row_button(
+                ctx, &toggle_hover_id, rename_label, rename_btn_x, btn_y, rename_w, btn_h,
+                is_hovered, toolbar_theme, input_coordinator, layer_id, result,
             );
         }
     }
@@ -1954,7 +1962,7 @@ fn render_single_profile_row(
     // The picker drops below the row when the toggle above opened it. Same
     // eight avatars and the same `profile_avatar:{name}` ids the multi-profile
     // list uses — one avatar vocabulary, not two.
-    let picker_open = state.account_signed_in
+    let picker_open = state.profile_is_own()
         && state.show_avatar_picker
         && state.profile_avatar_target_id.as_deref().map(|t| t == id).unwrap_or(true);
     if !picker_open {
@@ -1993,6 +2001,119 @@ fn render_single_profile_row(
     }
 
     y + profile_row_h + picker_h + 4.0
+}
+
+/// A text button at the right of a profile row: hover tint, border, fitted
+/// label, and the click/hover registration under `hit_id`.
+#[allow(clippy::too_many_arguments)]
+fn draw_profile_row_button(
+    ctx: &mut dyn RenderContext,
+    hit_id: &str,
+    label: &str,
+    btn_x: f64,
+    btn_y: f64,
+    btn_w: f64,
+    btn_h: f64,
+    is_hovered: bool,
+    toolbar_theme: &ToolbarTheme,
+    input_coordinator: &mut uzor::input::InputCoordinator,
+    layer_id: &uzor::input::LayerId,
+    result: &mut UserSettingsResult,
+) {
+    let bg = if is_hovered {
+        mlc_core::apply_opacity(&toolbar_theme.item_text, 0.12)
+    } else {
+        toolbar_theme.item_bg_hover.clone()
+    };
+    ctx.set_fill_color(&bg);
+    ctx.fill_rounded_rect(btn_x, btn_y, btn_w, btn_h, 3.0);
+    ctx.set_stroke_color(&toolbar_theme.separator);
+    ctx.set_stroke_width(1.0);
+    ctx.stroke_rounded_rect(btn_x, btn_y, btn_w, btn_h, 3.0);
+    ctx.set_font("11px sans-serif");
+    ctx.set_fill_color(&mlc_core::apply_opacity(&toolbar_theme.item_text, if is_hovered { 0.95 } else { 0.7 }));
+    ctx.set_text_align(TextAlign::Center);
+    ctx.set_text_baseline(TextBaseline::Middle);
+    ctx.fill_text(fit_text_to_width(ctx, label, btn_w - 8.0).as_str(), btn_x + btn_w / 2.0, btn_y + btn_h / 2.0);
+    ctx.set_text_align(TextAlign::Left);
+
+    result.content_items.push((hit_id.to_string(), WidgetRect::new(btn_x, btn_y, btn_w, btn_h)));
+    input_coordinator.register_on_layer(
+        format!("user_settings:{hit_id}").as_str(),
+        uzor::types::Rect::new(btn_x, btn_y, btn_w, btn_h),
+        Sense::CLICK | Sense::HOVER,
+        layer_id,
+    );
+}
+
+/// The "Show in header:" row (owner ruling 2026-09-10) — what the header's
+/// user button shows: the settings gear, the avatar, the nick, or avatar and
+/// nick. One body for the General tab, where a serverless build reaches it
+/// with the local profile, and the Account tab, where a signed-in caller's
+/// nick is edited. Returns the cursor below the row.
+#[allow(clippy::too_many_arguments)]
+fn render_header_look_row(
+    ctx: &mut dyn RenderContext,
+    x: f64,
+    cy: f64,
+    available_w: f64,
+    state: &UserSettingsState,
+    toolbar_theme: &ToolbarTheme,
+    input_coordinator: &mut uzor::input::InputCoordinator,
+    layer_id: &uzor::input::LayerId,
+    result: &mut UserSettingsResult,
+) -> f64 {
+    ctx.set_font("11px sans-serif");
+    ctx.set_fill_color(&mlc_core::apply_opacity(&toolbar_theme.item_text, 0.75));
+    ctx.set_text_align(TextAlign::Left);
+    ctx.set_text_baseline(TextBaseline::Top);
+    ctx.fill_text(UserSettingsKey::HeaderAccountDisplayLabel.get(current_language()), x, cy);
+    let cy = cy + 20.0;
+
+    let options: [(mlc_core::HeaderAccountDisplay, &str); 4] = [
+        (mlc_core::HeaderAccountDisplay::Gear, mlc_core::i18n::ToolbarTooltipKey::Settings.get(current_language())),
+        (mlc_core::HeaderAccountDisplay::AvatarOnly, UserSettingsKey::BtnAvatar.get(current_language())),
+        (mlc_core::HeaderAccountDisplay::NickOnly, UserSettingsKey::HeaderAccountDisplayNick.get(current_language())),
+        (mlc_core::HeaderAccountDisplay::AvatarAndNick, UserSettingsKey::HeaderAccountDisplayBoth.get(current_language())),
+    ];
+    let seg_h = 26.0;
+    let gap = 6.0;
+    let seg_w = ((available_w - gap * 3.0) / 4.0).max(1.0);
+    for (i, (variant, label)) in options.iter().enumerate() {
+        let seg_x = x + i as f64 * (seg_w + gap);
+        let is_active = state.header_account_display == *variant;
+        let hit_id = format!("header_account_display:{:?}", variant);
+        let is_hovered = state.hovered_item_id.as_deref() == Some(hit_id.as_str());
+        let bg = if is_active {
+            &toolbar_theme.item_bg_active
+        } else if is_hovered {
+            &toolbar_theme.item_bg_hover
+        } else {
+            &toolbar_theme.dropdown_bg
+        };
+        ctx.set_fill_color(bg);
+        ctx.fill_rounded_rect(seg_x, cy, seg_w, seg_h, 4.0);
+        ctx.set_stroke_color(&toolbar_theme.separator);
+        ctx.set_stroke_width(1.0);
+        ctx.stroke_rounded_rect(seg_x, cy, seg_w, seg_h, 4.0);
+        ctx.set_font("11px sans-serif");
+        ctx.set_fill_color(if is_active { &toolbar_theme.item_text_active } else { &toolbar_theme.item_text });
+        ctx.set_text_align(TextAlign::Center);
+        ctx.set_text_baseline(TextBaseline::Middle);
+        let fitted = fit_text_to_width(ctx, label, (seg_w - 8.0).max(1.0));
+        ctx.fill_text(&fitted, seg_x + seg_w / 2.0, cy + seg_h / 2.0);
+        ctx.set_text_align(TextAlign::Left);
+
+        let r = WidgetRect::new(seg_x, cy, seg_w, seg_h);
+        result.content_items.push((hit_id.clone(), r));
+        input_coordinator.register_on_layer(
+            format!("user_settings:{hit_id}").as_str(),
+            uzor::types::Rect::new(seg_x, cy, seg_w, seg_h),
+            Sense::CLICK | Sense::HOVER,
+            layer_id,
+        );
+    }
+    cy + seg_h
 }
 
 /// The account nickname row — moved off the single-profile PROFILE row
@@ -2285,62 +2406,13 @@ fn render_account_tab(
     );
     cy += 18.0;
 
-    // ── "Show in header:" 3-way row (owner ruling 2026-09-10) — what the
-    // header's signed-in account button shows: avatar only, nick only, or
-    // both (default). Same 3-segment control shape as the Notifications
-    // section's 4-way toast-anchor picker (`render_general_tab`).
-    {
-        ctx.set_font("11px sans-serif");
-        ctx.set_fill_color(&mlc_core::apply_opacity(&toolbar_theme.item_text, 0.75));
-        ctx.set_text_align(TextAlign::Left);
-        ctx.set_text_baseline(TextBaseline::Top);
-        ctx.fill_text(UserSettingsKey::HeaderAccountDisplayLabel.get(current_language()), x, cy);
-        cy += 20.0;
-
-        let options: [(mlc_core::HeaderAccountDisplay, &str); 3] = [
-            (mlc_core::HeaderAccountDisplay::AvatarOnly, UserSettingsKey::BtnAvatar.get(current_language())),
-            (mlc_core::HeaderAccountDisplay::NickOnly, UserSettingsKey::HeaderAccountDisplayNick.get(current_language())),
-            (mlc_core::HeaderAccountDisplay::AvatarAndNick, UserSettingsKey::HeaderAccountDisplayBoth.get(current_language())),
-        ];
-        let seg_h = 26.0;
-        let gap = 6.0;
-        let seg_w = ((available_w - gap * 2.0) / 3.0).max(1.0);
-        for (i, (variant, label)) in options.iter().enumerate() {
-            let seg_x = x + i as f64 * (seg_w + gap);
-            let is_active = state.header_account_display == *variant;
-            let hit_id = format!("header_account_display:{:?}", variant);
-            let is_hovered = state.hovered_item_id.as_deref() == Some(hit_id.as_str());
-            let bg = if is_active {
-                &toolbar_theme.item_bg_active
-            } else if is_hovered {
-                &toolbar_theme.item_bg_hover
-            } else {
-                &toolbar_theme.dropdown_bg
-            };
-            ctx.set_fill_color(bg);
-            ctx.fill_rounded_rect(seg_x, cy, seg_w, seg_h, 4.0);
-            ctx.set_stroke_color(&toolbar_theme.separator);
-            ctx.set_stroke_width(1.0);
-            ctx.stroke_rounded_rect(seg_x, cy, seg_w, seg_h, 4.0);
-            ctx.set_font("11px sans-serif");
-            ctx.set_fill_color(if is_active { &toolbar_theme.item_text_active } else { &toolbar_theme.item_text });
-            ctx.set_text_align(TextAlign::Center);
-            ctx.set_text_baseline(TextBaseline::Middle);
-            let fitted = fit_text_to_width(ctx, label, (seg_w - 8.0).max(1.0));
-            ctx.fill_text(&fitted, seg_x + seg_w / 2.0, cy + seg_h / 2.0);
-            ctx.set_text_align(TextAlign::Left);
-
-            let r = WidgetRect::new(seg_x, cy, seg_w, seg_h);
-            result.content_items.push((hit_id.clone(), r));
-            input_coordinator.register_on_layer(
-                format!("user_settings:{hit_id}").as_str(),
-                uzor::types::Rect::new(seg_x, cy, seg_w, seg_h),
-                Sense::CLICK | Sense::HOVER,
-                layer_id,
-            );
-        }
-        cy += seg_h + 16.0;
-    }
+    // ── "Show in header:" row (owner ruling 2026-09-10) — what the header's
+    // user button shows. Shared with the General tab, where a serverless
+    // build reaches it: there the button carries the local profile.
+    cy = render_header_look_row(
+        ctx, x, cy, available_w, state, toolbar_theme, input_coordinator, layer_id, result,
+    );
+    cy += 16.0;
 
     // ── "Show me in search" — accounts are hidden by default; a hidden
     // account is reached only through a personal invite link or code.

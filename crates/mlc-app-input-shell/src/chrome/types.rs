@@ -202,10 +202,11 @@ pub fn is_veiled_hit(hit: ChromeHit) -> bool {
 /// Mutable rendering state for the chrome strip.
 pub struct ChromeState {
     pub hovered: ChromeHit,
-    /// Display name of the signed-in account, or `None` when nobody is.
-    ///
-    /// Drives one button: `None` draws "Sign in", `Some(name)` draws the
-    /// account. The chrome does not own auth — the shell pushes this from
+    /// What the header's user button shows. A cloud build pushes the
+    /// signed-in account's name — `None` when nobody is, which draws
+    /// "Sign in". A serverless build has no account, so its shell pushes the
+    /// local profile's name instead: the button is the way into the settings
+    /// either way. The chrome does not own auth — the shell pushes this from
     /// whatever it already watches (`mlc_updater`'s `auth_rx` on native) —
     /// so there is one source of truth and the strip just reflects it.
     pub account_label: Option<String>,
@@ -218,7 +219,7 @@ pub struct ChromeState {
     /// that line read "via " with nothing after it on native, which is what
     /// happens when a screen is handed half a fact.
     pub account_provider: Option<String>,
-    /// What the signed-in account button shows — avatar, nick, or both
+    /// What the user button shows — a gear, the avatar, the nick, or both
     /// (owner ruling 2026-09-10: the button is content-sized, no fixed
     /// width, no chevron). Mirrored from `ProfileUiSettings::
     /// header_account_display` every frame by the shell, same path

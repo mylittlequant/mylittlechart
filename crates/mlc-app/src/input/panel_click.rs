@@ -7206,14 +7206,15 @@ impl ChartApp {
                     };
                     self.set_toast_anchor(anchor);
                 }
-                // Account tab's "Show in header:" 3-way row (owner ruling
-                // 2026-09-10) — hit id: "header_account_display:{Variant}".
+                // Settings' "Show in header:" row — hit id:
+                // "header_account_display:{Variant}".
                 rest if rest.starts_with("header_account_display:") => {
                     let variant_str = &rest["header_account_display:".len()..];
                     let display = match variant_str {
                         "AvatarAndNick" => mlc_core::HeaderAccountDisplay::AvatarAndNick,
                         "NickOnly" => mlc_core::HeaderAccountDisplay::NickOnly,
                         "AvatarOnly" => mlc_core::HeaderAccountDisplay::AvatarOnly,
+                        "Gear" => mlc_core::HeaderAccountDisplay::Gear,
                         _ => {
                             log::debug!("[ChartApp] user_settings unknown header account display: {}", variant_str);
                             return;
@@ -7956,13 +7957,12 @@ impl ChartApp {
                 }
                 // ── Profile handlers ───────────────────────────────────────────
                 "profile_rename_confirm" => {
-                    // An anonymous identity has a fixed name — the Rename
-                    // (nickname) button is not drawn for it
-                    // (`render_single_profile_row`), so this arm refuses
-                    // rather than committing a name for an account that was
-                    // never asked for one.
-                    if !self.panel_app.user_settings_state.account_signed_in {
-                        log::warn!("[ChartApp] profile_rename_confirm refused: account_signed_in=false");
+                    // Only whoever's profile this is to personalise gets a
+                    // name to commit (`profile_is_own`) — the control is not
+                    // drawn for anyone else, so this arm refuses rather than
+                    // committing a name that was never asked for.
+                    if !self.panel_app.user_settings_state.profile_is_own() {
+                        log::warn!("[ChartApp] profile_rename_confirm refused: profile_is_own=false");
                     } else {
                         let pr_wid = uzor::WidgetId::from(crate::text_input::PROFILE_RENAME);
                         let new_name = self.input_coordinator.borrow().text_fields().text(&pr_wid).trim().to_string();
@@ -8221,13 +8221,13 @@ impl ChartApp {
                     }
                 }
                 rest if rest.starts_with("profile_rename:") => {
-                    // An anonymous identity has a fixed name — the
-                    // Rename (nickname) button is not drawn for it
-                    // (`render_single_profile_row`) — refuse rather than
-                    // entering rename mode on a command reaching this
-                    // arm any other way.
-                    if !self.panel_app.user_settings_state.account_signed_in {
-                        log::warn!("[ChartApp] profile_rename refused: account_signed_in=false");
+                    // Only whoever's profile this is to personalise gets a
+                    // Rename trigger (`render_single_profile_row` draws it
+                    // for `profile_is_own` callers) — refuse rather than
+                    // entering rename mode on a command reaching this arm
+                    // any other way.
+                    if !self.panel_app.user_settings_state.profile_is_own() {
+                        log::warn!("[ChartApp] profile_rename refused: profile_is_own=false");
                     } else {
                         let id = &rest["profile_rename:".len()..];
                         let current_name = {
@@ -8253,12 +8253,12 @@ impl ChartApp {
                     }
                 }
                 rest if rest.starts_with("profile_avatar_toggle:") => {
-                    // An avatar is identity, and an anonymous identity has
-                    // none to edit — the control is not drawn there, and a
-                    // command arriving from anywhere else is refused rather
-                    // than acted on, same rule as the nickname beside it.
-                    if !self.panel_app.user_settings_state.account_signed_in {
-                        log::warn!("[ChartApp] profile_avatar_toggle refused: account_signed_in=false");
+                    // An avatar is identity: only whoever's profile this is
+                    // to personalise (`profile_is_own`) gets the control, and
+                    // a command arriving from anywhere else is refused rather
+                    // than acted on, same rule as the name beside it.
+                    if !self.panel_app.user_settings_state.profile_is_own() {
+                        log::warn!("[ChartApp] profile_avatar_toggle refused: profile_is_own=false");
                         return;
                     }
                     let id = &rest["profile_avatar_toggle:".len()..];
@@ -8324,8 +8324,8 @@ impl ChartApp {
                     }
                 }
                 rest if rest.starts_with("profile_avatar:") => {
-                    if !self.panel_app.user_settings_state.account_signed_in {
-                        log::warn!("[ChartApp] profile_avatar refused: account_signed_in=false");
+                    if !self.panel_app.user_settings_state.profile_is_own() {
+                        log::warn!("[ChartApp] profile_avatar refused: profile_is_own=false");
                         return;
                     }
                     let avatar = &rest["profile_avatar:".len()..];

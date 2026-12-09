@@ -3595,15 +3595,17 @@ impl UserSettingsTab {
         &[Self::General, Self::Vault, Self::Persistence, Self::Performance, Self::Server]
     }
 
-    /// [`Self::all`], with `Server` dropped while signed out (the Agent API
-    /// is gated on `account_signed_in && server_enabled()` — agent-api-
-    /// auth-and-secret-store plan, piece 4 — so a signed-out session has no
-    /// reachable server for the tab to manage; same `retain`-by-id idiom
-    /// `panel_app.rs:850` already uses for `share_chart` on the same gate),
-    /// and `Account` prepended — FIRST, not appended — while signed in
-    /// (owner ruling 2026-09-09): the header's own account button opens
-    /// straight onto it, so it reads as the account's own home tab, not an
-    /// afterthought at the end of the rail.
+    /// [`Self::all`], with `Server` dropped while signed out on a server
+    /// build (there the Agent API is gated on `account_signed_in &&
+    /// server_enabled()` — agent-api-auth-and-secret-store plan, piece 4 —
+    /// so a signed-out session has no reachable server for the tab to
+    /// manage; same `retain`-by-id idiom `panel_app.rs:850` already uses
+    /// for `share_chart` on the same gate). A serverless build has no
+    /// account to sign into: its Agent API is the profile's own, and the
+    /// tab stays. `Account` is prepended — FIRST, not appended — while
+    /// signed in (owner ruling 2026-09-09): the header's own account button
+    /// opens straight onto it, so it reads as the account's own home tab,
+    /// not an afterthought at the end of the rail.
     ///
     /// `admin` appends [`Self::Admin`] LAST, and only for a signed-in caller —
     /// the caller passes `UserSettingsState::admin_tab_visible`, which is true
@@ -3617,7 +3619,7 @@ impl UserSettingsTab {
             tabs.push(Self::Shares);
         }
         tabs.extend_from_slice(Self::all());
-        if !signed_in {
+        if !signed_in && cfg!(feature = "cloud") {
             tabs.retain(|t| *t != Self::Server);
         }
         if signed_in && admin {
@@ -4430,6 +4432,14 @@ impl UserSettingsState {
     /// The tab strip for this account.
     pub fn visible_tabs(&self) -> Vec<UserSettingsTab> {
         UserSettingsTab::visible(self.account_signed_in, self.admin_tab_visible())
+    }
+
+    /// Whether the local profile is the person's own to personalise — its
+    /// name and its avatar. A server build says so for a signed-in caller
+    /// and for nobody else; a serverless one has no account at all, and the
+    /// profile IS the identity, so it says so always.
+    pub fn profile_is_own(&self) -> bool {
+        self.account_signed_in || !cfg!(feature = "cloud")
     }
 
     /// The request the Admin tab wants performed, if any. The web shell calls

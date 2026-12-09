@@ -547,12 +547,12 @@ impl Default for ProfileDomainSettings {
     }
 }
 
-/// What the header's signed-in account button shows (owner ruling
-/// 2026-09-10: the button is content-sized — avatar + gap + nick, capped at
-/// a max width with an ellipsis past it — no empty space, no chevron). Set
-/// via the Account tab's three-way row under the nick editor; persisted per
-/// device like the rest of [`ProfileUiSettings`], same shape as
-/// [`crate::ToastAnchor`] next to it.
+/// What the header's user button shows (owner ruling 2026-09-10: the button
+/// is content-sized — avatar + gap + nick, capped at a max width with an
+/// ellipsis past it — no empty space, no chevron). The button carries the
+/// local profile where there is no server account to carry. Set via the
+/// settings' look row; persisted per device like the rest of
+/// [`ProfileUiSettings`], same shape as [`crate::ToastAnchor`] next to it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum HeaderAccountDisplay {
     /// Avatar circle + nick text (default — today's shape, just content-sized
@@ -564,6 +564,8 @@ pub enum HeaderAccountDisplay {
     /// Avatar circle only, fixed 28px — no text at all, so there is nothing
     /// to measure or clip.
     AvatarOnly,
+    /// The settings gear alone, fixed 36px — no name at all.
+    Gear,
 }
 
 // =============================================================================
