@@ -188,7 +188,11 @@ pub fn right_toolbar() -> PanelToolbarDef {
                 // is_open` (`mlc-app`'s `panel_click.rs`, `"community"` item
                 // id, ahead of the generic `handle_toolbar_click_with_chart`
                 // dispatch) rather than a `RightSidebarPanel` — this is a
-                // modal, not a sidebar panel.
+                // modal, not a sidebar panel. The modal is the server's — the
+                // forum and the DMs over the homeserver — so the button stands
+                // only where `cloud` is on: a serverless build carries `events`
+                // alone.
+                #[cfg(feature = "cloud")]
                 ToolbarItemDef::icon_button("community", ToolbarIconId::new("Mail"))
                     .with_tooltip(t_toolbar(TK::Community)),
                 ToolbarItemDef::icon_button("events", ToolbarIconId::new("History"))
@@ -296,6 +300,11 @@ pub fn standalone_top_toolbar() -> PanelToolbarDef {
         // dropdown carrying an `OPEN_SHARE_ACTION_ID` "Open shared chart…"
         // row is planned (native-share-viewer arc) — see that constant's
         // own doc; not yet wired here.
+        //
+        // The section is the server's — the live-share link and the camera
+        // stream to the edge both go through it — so it stands only where
+        // `cloud` is on: a serverless build has neither.
+        #[cfg(feature = "cloud")]
         ToolbarSectionDef::new(vec![
             ToolbarItemDef::icon_button("share_chart", ToolbarIconId::new("Globe"))
                 .with_tooltip(t_toolbar(TK::ShareChart)),
@@ -398,7 +407,11 @@ pub fn top_toolbar() -> PanelToolbarDef {
                 .with_tooltip(t_toolbar(TK::Screenshot)),
         ]),
         // 11. Share chart (live-share link; anonymous sessions are refused
-        // at the click site, panel_click.rs)
+        // at the click site, panel_click.rs). The section is the server's —
+        // the live-share link and the camera stream to the edge both go
+        // through it — so it stands only where `cloud` is on: a serverless
+        // build has neither.
+        #[cfg(feature = "cloud")]
         ToolbarSectionDef::new(vec![
             ToolbarItemDef::icon_button("share_chart", ToolbarIconId::new("Globe"))
                 .with_tooltip(t_toolbar(TK::ShareChart)),
