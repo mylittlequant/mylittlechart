@@ -30,6 +30,7 @@ pub mod modal_state;
 pub mod context_menu;
 pub mod sync_color_grid;
 pub mod tags_tabs_state;
+#[cfg(feature = "cloud")]
 pub mod share_viewer_row;
 pub mod toast;
 #[cfg(feature = "cloud")]

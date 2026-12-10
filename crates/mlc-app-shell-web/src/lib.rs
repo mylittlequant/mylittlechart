@@ -569,16 +569,6 @@ fn spawn_share_reopen_fetches(
     }
 }
 
-/// Non-`cloud` builds carry no `mlc-cloud` transport dependency at all —
-/// a placeholder installed by a prior `cloud` build's save just stays
-/// "Loading shared chart…" until a `cloud`-enabled build reopens it.
-#[cfg(all(target_arch = "wasm32", not(feature = "cloud")))]
-fn spawn_share_reopen_fetches(
-    _state: Rc<RefCell<WebAppState>>,
-    _pending: Vec<mlc_app::share_viewer::PendingReopenShare>,
-) {
-}
-
 /// Tell the boot page (`index.html` / the published `app-boot.js`) that the
 /// UI has painted its first frame, so it can dismiss the splash. Set once;
 /// the splash never waits for market data.
@@ -1191,7 +1181,7 @@ fn drive_cloud_network(st: &mut WebAppState, now_ms: u64, last_driven_ms: &Rc<st
 
 #[cfg(target_arch = "wasm32")]
 fn run_render_loop(
-    mut app: ChartApp,
+    app: ChartApp,
     provider: WebWindowProvider,
     bridge: Arc<mlc_backend_data_bridge::DataBridge>,
     profile_manager: mlc_app::user_manager::ProfileManager,
@@ -1206,10 +1196,13 @@ fn run_render_loop(
     // `WebAppState` below — once fetched, each outcome is applied through
     // the same `Rc<RefCell<WebAppState>>` every other post-boot async call
     // in this shell uses (`cloud_session.rs`'s own `spawn_local` idiom).
-    // `spawn_share_reopen_fetches` itself no-ops in a non-`cloud` build
-    // (no `mlc-cloud` transport dependency there at all).
+    // A build without the server installs no placeholder and has no queue.
+    #[cfg(feature = "cloud")]
+    let mut app = app;
+    #[cfg(feature = "cloud")]
     let reopen_queue = app.take_pending_reopen_shares();
     let state = Rc::new(RefCell::new(WebAppState::new(app, "chart", bridge.clone(), profile_manager)));
+    #[cfg(feature = "cloud")]
     spawn_share_reopen_fetches(state.clone(), reopen_queue);
 
     // ── Perf snapshot export (owner ruling 2026-09-05: the chart keeps the

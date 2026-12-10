@@ -53,9 +53,15 @@ pub mod panel_grid;
 pub mod panels_render;
 pub mod panels_store;
 pub mod scroll_dispatch;
+#[cfg(feature = "cloud")]
 pub mod share_live;
+#[cfg(feature = "cloud")]
 pub mod share_stream;
+#[cfg(feature = "cloud")]
 pub mod share_viewer;
+// The serverless answers of the tab code's share queries (the module's own doc).
+#[cfg(not(feature = "cloud"))]
+mod share_off;
 pub mod standalone_panel;
 pub mod system_events;
 pub mod tag_ui;
@@ -70,6 +76,7 @@ pub mod watchlist_ui;
 pub mod workspace;
 
 pub use panels_store::TradingPanelsStore;
+#[cfg(feature = "cloud")]
 pub use share_viewer::{PendingReopenShare, PresetId, SharedChartMeta, StrippedIndicator};
 
 pub use input::KeyPress;
@@ -862,16 +869,21 @@ pub struct ChartApp {
     /// Pending live-share request — set by the toolbar "share_chart" button
     /// (via `ChartOutEvent::ShareLiveChart`), drained by the shell, which
     /// owns the cloud session/token. Mirror of `pending_screenshot`.
+    #[cfg(feature = "cloud")]
     pending_share_live: bool,
     /// Stream button: after the link exists, turn the socket on.
+    #[cfg(feature = "cloud")]
     arm_live_after_share: bool,
     /// Viewer tab whose live socket the author just closed.
+    #[cfg(feature = "cloud")]
     stream_ended: Option<String>,
     /// Stream button on a chart that already has a link: shell copies it.
+    #[cfg(feature = "cloud")]
     pending_share_copy: bool,
 
     /// Shares-tab command for the shell: list, pin, revoke, or patch the
     /// policy the server already stores on the token.
+    #[cfg(feature = "cloud")]
     pub(crate) pending_share_admin: Option<ShareAdminCmd>,
 
     /// Pending clipboard write — set by a context-menu "Copy" action
@@ -1155,6 +1167,7 @@ pub struct ChartApp {
     /// Checked by every mutation site that writes drawings, indicators, or
     /// preset state before it writes — see
     /// [`share_viewer`]'s `ChartApp::is_readonly_tab`.
+    #[cfg(feature = "cloud")]
     pub(crate) readonly_preset_ids: std::collections::HashSet<String>,
 
     /// Metadata (owner label, rights, expiry) for every id in
@@ -1163,10 +1176,12 @@ pub struct ChartApp {
     /// kept as a separate map (not one enum-valued map) because
     /// `is_readonly_tab` is a hot-path check (autosave, edit recording) and
     /// this metadata is cold, chrome-render-only.
+    #[cfg(feature = "cloud")]
     pub(crate) shared_chart_meta: std::collections::HashMap<String, share_viewer::SharedChartMeta>,
 
     /// Author primitive id → local id, captured when a share tab remaps
     /// ids on import. The op stream speaks author ids.
+    #[cfg(feature = "cloud")]
     pub(crate) share_import_prims: std::collections::HashMap<String, std::collections::HashMap<u64, u64>>,
 
     /// Snapshot primitive id → the id hydration actually stored.
@@ -1174,28 +1189,34 @@ pub struct ChartApp {
     pub(crate) hydrate_prim_ids: std::collections::HashMap<u64, u64>,
 
     /// Share tabs whose primitive numbers are the author's and must survive load.
+    #[cfg(feature = "cloud")]
     pub(crate) share_keep_ids: std::collections::HashSet<String>,
 
     /// Per-preset op cursor and the last JSON sent or applied, keyed by
     /// the stream's object id (`p:{author_id}` or `n:…`).
+    #[cfg(feature = "cloud")]
     pub(crate) share_streams: std::collections::HashMap<String, share_stream::ShareStream>,
 
     /// The live socket of the active tab: which ticket, which phase, what the
     /// camcorder shows. Sans-I/O; the shell executes its commands.
+    #[cfg(feature = "cloud")]
     pub(crate) live_link: share_live::LiveLink,
 
     /// Rights chosen for a chart that has no share yet, by chart (preset) id.
     /// Applies to that chart's next Share only; the profile default is a
     /// separate control. RAM only.
+    #[cfg(feature = "cloud")]
     pub(crate) chart_rights_choice: std::collections::HashMap<String, String>,
 
     /// Pending "open this share" request — set by
     /// `share_viewer::ChartApp::request_open_share`, drained by the shell,
     /// which owns the HTTP fetch (`ChartApp` does no network IO — SWC crate
     /// contract). Mirror of `pending_share_live`'s create-side mailbox.
+    #[cfg(feature = "cloud")]
     pub(crate) pending_open_share: Option<String>,
 
     /// Pending "clone this share" request — mirror of `pending_open_share`.
+    #[cfg(feature = "cloud")]
     pub(crate) pending_clone_share: Option<String>,
 
     /// Boot-time re-fetch queue for shared tabs that were open when the
@@ -1208,9 +1229,11 @@ pub struct ChartApp {
     /// `open_shared_preset`, then reports the outcome back via
     /// `fill_shared_placeholder`/`share_reopen_gone`/
     /// `share_reopen_transient`.
+    #[cfg(feature = "cloud")]
     pub(crate) pending_reopen_shares: Vec<share_viewer::PendingReopenShare>,
     /// Ops fetched with a share open. Applied once the cold load is live,
     /// so hydration does not wipe them and the poll gap is not the wait.
+    #[cfg(feature = "cloud")]
     pending_share_catchup: Option<share_stream::ShareCatchup>,
 
     /// `placeholder preset id -> share token` for every boot-time
@@ -1220,6 +1243,7 @@ pub struct ChartApp {
     /// other record of which token it came from — needed by
     /// `share_viewer::ChartApp::collect_open_shared_tabs` so a save that
     /// lands mid-fetch still persists the tab's slot instead of losing it.
+    #[cfg(feature = "cloud")]
     pub(crate) pending_share_tokens: std::collections::HashMap<String, String>,
 
     /// Shared tabs this session gave up re-fetching after a TRANSIENT
@@ -1230,7 +1254,14 @@ pub struct ChartApp {
     /// drops the entry for good. Folded into `open_shared_tabs` at save
     /// time by `collect_open_shared_tabs` in addition to whatever is still
     /// live in `open_tabs`.
+    #[cfg(feature = "cloud")]
     pub(crate) deferred_share_reopens: Vec<mlc_core::user_profile::profile::PersistedSharedTab>,
+
+    /// Shared tabs a server build saved for this window. A build without the
+    /// server opens none of them and keeps the list as it found it, so a
+    /// later save does not drop it from the profile.
+    #[cfg(not(feature = "cloud"))]
+    pub(crate) saved_shared_tabs: Vec<mlc_core::user_profile::profile::PersistedSharedTab>,
 
     /// Queued settings snapshot mutations — drained by App each frame and applied to AppState.
     pub snapshot_actions: Vec<SnapshotAction>,
@@ -3663,10 +3694,15 @@ impl ChartApp {
             modal_state: ModalState::new(),
             pending_screenshot: false,
             capturing_screenshot: false,
+            #[cfg(feature = "cloud")]
             pending_share_live: false,
+            #[cfg(feature = "cloud")]
             arm_live_after_share: false,
+            #[cfg(feature = "cloud")]
             stream_ended: None,
+            #[cfg(feature = "cloud")]
             pending_share_copy: false,
+            #[cfg(feature = "cloud")]
             pending_share_admin: None,
             pending_clipboard_text: None,
             pending_reset_cache: false,
@@ -3724,20 +3760,35 @@ impl ChartApp {
             connector_actions: Vec::new(),
             preset_actions: Vec::new(),
             pending_autosave: None,
+            #[cfg(feature = "cloud")]
             readonly_preset_ids: std::collections::HashSet::new(),
+            #[cfg(feature = "cloud")]
             shared_chart_meta: std::collections::HashMap::new(),
+            #[cfg(feature = "cloud")]
             share_import_prims: std::collections::HashMap::new(),
             hydrate_prim_ids: std::collections::HashMap::new(),
+            #[cfg(feature = "cloud")]
             share_keep_ids: std::collections::HashSet::new(),
+            #[cfg(feature = "cloud")]
             share_streams: std::collections::HashMap::new(),
+            #[cfg(feature = "cloud")]
             live_link: share_live::LiveLink::default(),
+            #[cfg(feature = "cloud")]
             chart_rights_choice: std::collections::HashMap::new(),
+            #[cfg(feature = "cloud")]
             pending_open_share: None,
+            #[cfg(feature = "cloud")]
             pending_clone_share: None,
+            #[cfg(feature = "cloud")]
             pending_reopen_shares: Vec::new(),
+            #[cfg(feature = "cloud")]
             pending_share_catchup: None,
+            #[cfg(feature = "cloud")]
             pending_share_tokens: std::collections::HashMap::new(),
+            #[cfg(feature = "cloud")]
             deferred_share_reopens: Vec::new(),
+            #[cfg(not(feature = "cloud"))]
+            saved_shared_tabs: Vec::new(),
             snapshot_actions: Vec::new(),
             template_actions: Vec::new(),
             perf_actions: Vec::new(),
@@ -4077,10 +4128,15 @@ impl ChartApp {
             modal_state: ModalState::new(),
             pending_screenshot: false,
             capturing_screenshot: false,
+            #[cfg(feature = "cloud")]
             pending_share_live: false,
+            #[cfg(feature = "cloud")]
             arm_live_after_share: false,
+            #[cfg(feature = "cloud")]
             stream_ended: None,
+            #[cfg(feature = "cloud")]
             pending_share_copy: false,
+            #[cfg(feature = "cloud")]
             pending_share_admin: None,
             pending_clipboard_text: None,
             pending_reset_cache: false,
@@ -4141,20 +4197,35 @@ impl ChartApp {
             connector_actions: Vec::new(),
             preset_actions: Vec::new(),
             pending_autosave: None,
+            #[cfg(feature = "cloud")]
             readonly_preset_ids: std::collections::HashSet::new(),
+            #[cfg(feature = "cloud")]
             shared_chart_meta: std::collections::HashMap::new(),
+            #[cfg(feature = "cloud")]
             share_import_prims: std::collections::HashMap::new(),
             hydrate_prim_ids: std::collections::HashMap::new(),
+            #[cfg(feature = "cloud")]
             share_keep_ids: std::collections::HashSet::new(),
+            #[cfg(feature = "cloud")]
             share_streams: std::collections::HashMap::new(),
+            #[cfg(feature = "cloud")]
             live_link: share_live::LiveLink::default(),
+            #[cfg(feature = "cloud")]
             chart_rights_choice: std::collections::HashMap::new(),
+            #[cfg(feature = "cloud")]
             pending_open_share: None,
+            #[cfg(feature = "cloud")]
             pending_clone_share: None,
+            #[cfg(feature = "cloud")]
             pending_reopen_shares: Vec::new(),
+            #[cfg(feature = "cloud")]
             pending_share_catchup: None,
+            #[cfg(feature = "cloud")]
             pending_share_tokens: std::collections::HashMap::new(),
+            #[cfg(feature = "cloud")]
             deferred_share_reopens: Vec::new(),
+            #[cfg(not(feature = "cloud"))]
+            saved_shared_tabs: Vec::new(),
             snapshot_actions: Vec::new(),
             template_actions: Vec::new(),
             perf_actions: Vec::new(),
@@ -4706,10 +4777,15 @@ impl ChartApp {
             modal_state: ModalState::new(),
             pending_screenshot: false,
             capturing_screenshot: false,
+            #[cfg(feature = "cloud")]
             pending_share_live: false,
+            #[cfg(feature = "cloud")]
             arm_live_after_share: false,
+            #[cfg(feature = "cloud")]
             stream_ended: None,
+            #[cfg(feature = "cloud")]
             pending_share_copy: false,
+            #[cfg(feature = "cloud")]
             pending_share_admin: None,
             pending_clipboard_text: None,
             pending_reset_cache: false,
@@ -4764,20 +4840,35 @@ impl ChartApp {
             connector_actions: Vec::new(),
             preset_actions: Vec::new(),
             pending_autosave: None,
+            #[cfg(feature = "cloud")]
             readonly_preset_ids: std::collections::HashSet::new(),
+            #[cfg(feature = "cloud")]
             shared_chart_meta: std::collections::HashMap::new(),
+            #[cfg(feature = "cloud")]
             share_import_prims: std::collections::HashMap::new(),
             hydrate_prim_ids: std::collections::HashMap::new(),
+            #[cfg(feature = "cloud")]
             share_keep_ids: std::collections::HashSet::new(),
+            #[cfg(feature = "cloud")]
             share_streams: std::collections::HashMap::new(),
+            #[cfg(feature = "cloud")]
             live_link: share_live::LiveLink::default(),
+            #[cfg(feature = "cloud")]
             chart_rights_choice: std::collections::HashMap::new(),
+            #[cfg(feature = "cloud")]
             pending_open_share: None,
+            #[cfg(feature = "cloud")]
             pending_clone_share: None,
+            #[cfg(feature = "cloud")]
             pending_reopen_shares: Vec::new(),
+            #[cfg(feature = "cloud")]
             pending_share_catchup: None,
+            #[cfg(feature = "cloud")]
             pending_share_tokens: std::collections::HashMap::new(),
+            #[cfg(feature = "cloud")]
             deferred_share_reopens: Vec::new(),
+            #[cfg(not(feature = "cloud"))]
+            saved_shared_tabs: Vec::new(),
             snapshot_actions: Vec::new(),
             template_actions: Vec::new(),
             perf_actions: Vec::new(),
@@ -4928,6 +5019,11 @@ impl ChartApp {
                 // the legacy top-level list AND the per-window one.
                 if restore.is_none() {
                     let shared = user_manager.profile.ui.open_shared_tabs.clone();
+                    // A build without the server opens none and keeps the list.
+                    #[cfg(not(feature = "cloud"))]
+                    {
+                        app.saved_shared_tabs = shared.clone();
+                    }
                     if let Some(id) = app.install_shared_tab_placeholders(&shared) {
                         app.panel_app.active_preset_id = id;
                     }
@@ -5006,6 +5102,11 @@ impl ChartApp {
                 // Re-anchor this window's own shared tabs — see the
                 // matching (and, for this restore path, deliberately
                 // skipped) block in the legacy top-level seed above.
+                // A build without the server opens none and keeps the list.
+                #[cfg(not(feature = "cloud"))]
+                {
+                    app.saved_shared_tabs = ws.open_shared_tabs.clone();
+                }
                 let active_shared = app.install_shared_tab_placeholders(&ws.open_shared_tabs);
                 let shared_was_active = ws.open_shared_tabs.iter().any(|s| s.was_active);
                 let saved_active_alive = !shared_was_active
@@ -5807,9 +5908,16 @@ impl ChartApp {
     /// becomes the captured frame — see `capturing_screenshot`'s doc for why
     /// vello needs the explicit form).
     pub fn is_capturing_screenshot(&self) -> bool {
+        if self.pending_screenshot || self.capturing_screenshot {
+            return true;
+        }
         // Live share uploads the same chart crop. The hover menu is open
         // on that click; without this the dropdown is in the card.
-        self.pending_screenshot || self.pending_share_live || self.capturing_screenshot
+        #[cfg(feature = "cloud")]
+        if self.pending_share_live {
+            return true;
+        }
+        false
     }
 
     /// Explicitly mark whether the render pass about to run is capturing a
@@ -5823,6 +5931,7 @@ impl ChartApp {
         self.capturing_screenshot = capturing;
     }
 
+    #[cfg(feature = "cloud")]
     /// Request a public live-share link for the active preset (chart-sharing
     /// arc, toolbar "share_chart" button).
     ///
@@ -5837,6 +5946,7 @@ impl ChartApp {
         cmd
     }
 
+    #[cfg(feature = "cloud")]
     /// `(clone_allowed, interaction, visibility)` for the active chart's
     /// next live share. Default is public, clone on, view only: no edit right.
     pub fn share_publish_flags(&self) -> (bool, &'static str, &'static str) {
@@ -5848,6 +5958,7 @@ impl ChartApp {
         }
     }
 
+    #[cfg(feature = "cloud")]
     /// One of the four known presets; anything else is the public default.
     fn normalize_rights_preset(preset: &str) -> &'static str {
         match preset {
@@ -5858,6 +5969,7 @@ impl ChartApp {
         }
     }
 
+    #[cfg(feature = "cloud")]
     /// The rights shown and used for the active chart: its own link's when
     /// the Shares list knows that link, else the choice made for this chart's
     /// next Share, else the profile default.
@@ -5881,6 +5993,7 @@ impl ChartApp {
         Self::normalize_rights_preset(&self.core.user().profile().ui.share_rights_preset).to_string()
     }
 
+    #[cfg(feature = "cloud")]
     /// A rights click for the active chart. Changes THIS chart's share and
     /// nothing else: with a link it patches that link; without one it is
     /// remembered for the chart's next Share. The profile default is only
@@ -5915,6 +6028,7 @@ impl ChartApp {
         }
     }
 
+    #[cfg(feature = "cloud")]
     /// The profile default for charts shared from now on. Only the "use as
     /// default" control calls this; a per-chart rights click never does.
     pub fn set_default_share_rights(&mut self, preset: &str) {
@@ -5925,6 +6039,7 @@ impl ChartApp {
             mlc_core::i18n::t_share_viewer(mlc_core::i18n::ShareViewerKey::DefaultRightsSaved).to_string();
     }
 
+    #[cfg(feature = "cloud")]
     /// Bind the author's chart to its live-share link. A change is saved with
     /// the profile, so a reload finds the channel again.
     pub fn note_chart_share_token(&mut self, chart_id: &str, token: &str) {
@@ -5940,6 +6055,7 @@ impl ChartApp {
         }
     }
 
+    #[cfg(feature = "cloud")]
     /// Drop every binding to `token` (the link was revoked).
     fn forget_chart_share_token(&mut self, token: &str) {
         let before = self.panel_app.chart_share_tokens.len();
@@ -5949,11 +6065,13 @@ impl ChartApp {
         }
     }
 
+    #[cfg(feature = "cloud")]
     /// The share token bound to the active chart, if it has one.
     pub fn active_share_token(&self) -> Option<String> {
         self.panel_app.chart_share_tokens.get(&self.panel_app.active_preset_id).cloned()
     }
 
+    #[cfg(feature = "cloud")]
     /// The account's share list arrived. Fills the Shares tab and binds each
     /// chart to its NEWEST live row, the one a republish reuses on the
     /// server, so the author talks to the token his viewers hold.
@@ -6077,6 +6195,7 @@ impl ChartApp {
     }
 
     #[cfg(feature = "cloud")]
+    #[cfg(feature = "cloud")]
     pub fn grant_share_nick(&mut self, nick: &str, tiers: &[&str]) {
         let tiers: Vec<String> = tiers
             .iter()
@@ -6111,6 +6230,7 @@ impl ChartApp {
         }
     }
 
+    #[cfg(feature = "cloud")]
     pub fn request_share_live(&mut self) {
         if self.is_readonly_tab(&self.panel_app.active_preset_id) {
             dlog!("[Share] refused: this tab is bound to an existing share");
@@ -6120,6 +6240,7 @@ impl ChartApp {
         dlog!("[Share] Live-share link requested");
     }
 
+    #[cfg(feature = "cloud")]
     /// Camcorder next to Share. Off: copies the link and turns Live on. On
     /// (live, connecting or failing): turns Live off. The button shows which.
     /// The corner overlay is the live controls. No settings modal.
@@ -6141,18 +6262,21 @@ impl ChartApp {
         self.pending_share_live = true;
     }
 
+    #[cfg(feature = "cloud")]
     pub fn take_pending_share_copy(&mut self) -> bool {
         let pending = self.pending_share_copy;
         self.pending_share_copy = false;
         pending
     }
 
+    #[cfg(feature = "cloud")]
     pub fn take_arm_live(&mut self) -> bool {
         let arm = self.arm_live_after_share;
         self.arm_live_after_share = false;
         arm
     }
 
+    #[cfg(feature = "cloud")]
     pub fn clear_arm_live(&mut self) {
         self.arm_live_after_share = false;
     }
@@ -6427,6 +6551,7 @@ impl ChartApp {
         pending
     }
 
+    #[cfg(feature = "cloud")]
     /// Drain the pending live-share request.
     ///
     /// Returns `true` if a share was requested since the last call.
@@ -7700,6 +7825,14 @@ impl ChartApp {
                 // (leaf_tab_visible == false): the tab belongs to the chart layer,
                 // which sits BELOW the maximized pane in z-order.
                 if leaf_tab_visible {
+// Without the server there is no shared chart: nothing to clone.
+                #[cfg(feature = "cloud")]
+                let clone_allowed = self
+                    .shared_chart_meta(&self.panel_app.active_preset_id)
+                    .map(|m| m.has_right("clone"))
+                    .unwrap_or(false);
+                #[cfg(not(feature = "cloud"))]
+                let clone_allowed = false;
                 let hit_zones = mlc_app_layout::layout::panel_overlay::render_leaf_tab(
                     ctx,
                     leaf_rect.x + 2.0,
@@ -7714,9 +7847,7 @@ impl ChartApp {
                     color_tag,
                     &leaf_tab_toolbar_theme,
                     None, // static text — inline editing is Trading-tab only
-                    self.shared_chart_meta(&self.panel_app.active_preset_id)
-                        .map(|m| m.has_right("clone"))
-                        .unwrap_or(false),
+                    clone_allowed,
                 );
                 let tab_rect = hit_zones.tab_rect;
                 let dots_rect = hit_zones.dots_rect;
@@ -8411,6 +8542,14 @@ impl ChartApp {
                 let single_tab_label: String = self.panel_app.panel_grid.active_container_id()
                     .map(|cid| self.resolution_label_for_chart(cid))
                     .unwrap_or_default();
+// Without the server there is no shared chart: nothing to clone.
+                #[cfg(feature = "cloud")]
+                let clone_allowed = self
+                    .shared_chart_meta(&self.panel_app.active_preset_id)
+                    .map(|m| m.has_right("clone"))
+                    .unwrap_or(false);
+                #[cfg(not(feature = "cloud"))]
+                let clone_allowed = false;
                 let hit_zones = mlc_app_layout::layout::panel_overlay::render_leaf_tab(
                     ctx,
                     content_rect.x + 2.0,
@@ -8425,9 +8564,7 @@ impl ChartApp {
                     single_color_tag,
                     &leaf_tab_toolbar_theme,
                     None, // static text — inline editing is Trading-tab only
-                    self.shared_chart_meta(&self.panel_app.active_preset_id)
-                        .map(|m| m.has_right("clone"))
-                        .unwrap_or(false),
+                    clone_allowed,
                 );
                 let tab_rect = hit_zones.tab_rect;
                 let dots_rect = hit_zones.dots_rect;
@@ -10817,6 +10954,7 @@ impl ChartApp {
         // already excludes the price scale — same rect `viewport.chart_width`
         // syncs from, see `sync_viewport_from_layout`) so it never reaches
         // into the price-scale labels either.
+        #[cfg(feature = "cloud")]
         {
             let active_preset_id = self.panel_app.active_preset_id.clone();
             if self.is_readonly_tab(&active_preset_id) {

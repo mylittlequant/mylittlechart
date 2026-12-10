@@ -2038,6 +2038,7 @@ pub(super) static CANDLE_PATTERN_SHORT_KEY_TABLE: [[&str; N_LANG]; 21] = [
 // `every_chart_table_is_fully_translated` below. Column order matches
 // `Language::all()` (`lang.rs`): en, ru, es, de, fr, pt, zh, ja, ko, ar, it,
 // tr, pl, uk, hi.
+#[cfg(feature = "cloud")]
 pub(super) static SHARE_VIEWER_KEY_TABLE: [[&str; N_LANG]; 11] = [
     /* 0 SharedChartGoneTitle */ [
         "Shared chart unavailable",
@@ -6235,6 +6236,7 @@ mod completeness {
         assert_full("CITY_KEY_TABLE", &CITY_KEY_TABLE);
         assert_full("HEAD_SHOULDERS_KEY_TABLE", &HEAD_SHOULDERS_KEY_TABLE);
         assert_full("POSITION_POINT_KEY_TABLE", &POSITION_POINT_KEY_TABLE);
+        #[cfg(feature = "cloud")]
         assert_full("SHARE_VIEWER_KEY_TABLE", &SHARE_VIEWER_KEY_TABLE);
         #[cfg(feature = "cloud")]
         assert_full("FORUM_KEY_TABLE", &FORUM_KEY_TABLE);
@@ -6298,6 +6300,7 @@ mod completeness {
         assert_no_autodetector_wording("CONCEPT_KEY_TABLE", &CONCEPT_KEY_TABLE);
         assert_no_autodetector_wording("CANDLE_PATTERN_KEY_TABLE", &CANDLE_PATTERN_KEY_TABLE);
         assert_no_autodetector_wording("CANDLE_PATTERN_SHORT_KEY_TABLE", &CANDLE_PATTERN_SHORT_KEY_TABLE);
+        #[cfg(feature = "cloud")]
         assert_no_autodetector_wording("SHARE_VIEWER_KEY_TABLE", &SHARE_VIEWER_KEY_TABLE);
         #[cfg(feature = "cloud")]
         assert_no_autodetector_wording("FORUM_KEY_TABLE", &FORUM_KEY_TABLE);

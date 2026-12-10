@@ -5568,6 +5568,7 @@ impl ChartApp {
 
         // Public share: a signed-out viewer may clone the open chart into
         // a local tab. Creating a share still requires an account.
+        #[cfg(feature = "cloud")]
         if widget_id == "share_end:close" {
             if let Some(id) = self.stream_ended.clone() {
                 self.stream_ended = None;
@@ -5575,10 +5576,12 @@ impl ChartApp {
             }
             return;
         }
+        #[cfg(feature = "cloud")]
         if widget_id == "share_end:bg" {
             return;
         }
 
+        #[cfg(feature = "cloud")]
         if let Some(which) = widget_id.strip_prefix("share_live:") {
             match which {
                 "live" => {
@@ -5598,6 +5601,7 @@ impl ChartApp {
             return;
         }
 
+        #[cfg(feature = "cloud")]
         if let Some(preset_id) = widget_id.strip_prefix("share:clone:") {
             match self.shared_chart_meta(preset_id).map(|m| m.token.clone()) {
                 Some(token) => {
@@ -7066,6 +7070,7 @@ impl ChartApp {
                         self.admin_click(admin_action);
                     }
                 }
+                #[cfg(feature = "cloud")]
                 rest if rest.starts_with("shareadm:") => {
                     let mut parts = rest.splitn(3, ':');
                     let _ = parts.next();
@@ -8497,6 +8502,7 @@ impl ChartApp {
                         "gear" => {
                             self.panel_app.open_tags_tabs_for_leaf(leaf_id);
                         }
+                        #[cfg(feature = "cloud")]
                         "clone" => {
                             let token = self
                                 .shared_chart_meta(&self.panel_app.active_preset_id)

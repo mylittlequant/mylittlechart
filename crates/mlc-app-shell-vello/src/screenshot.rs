@@ -139,6 +139,7 @@ pub(crate) fn capture_pending(pw: &mut PerWindowState, render: &uzor_render_hub:
                         }
                     }
                 }
+                #[cfg(feature = "cloud")]
                 if destination == ScreenshotDestination::ShareLink {
                     if !pw.chart.panel_app.user_settings_state.account_signed_in {
                         // Same-frame gating backstop (owner ruling

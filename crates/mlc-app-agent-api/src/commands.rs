@@ -590,6 +590,7 @@ pub fn drain_agent_commands<H: AgentHost>(host: &mut H, agent_state: &Arc<AgentS
             // — `request_open_share`/`request_clone_share` only queue a
             // token for the shell to resolve into a NEW tab — so neither
             // needs the read-only guard the commands above carry.
+            #[cfg(feature = "cloud")]
             AgentCommand::OpenShare { window_id, token } => {
                 let mut windows = host.windows_mut();
                 let Some(w) = windows.iter_mut().find(|w| w.window_id == window_id) else {
@@ -600,6 +601,7 @@ pub fn drain_agent_commands<H: AgentHost>(host: &mut H, agent_state: &Arc<AgentS
                 eprintln!("[AgentCommand] OpenShare: window={}", window_id);
             }
 
+            #[cfg(feature = "cloud")]
             AgentCommand::CloneShare { window_id, token } => {
                 let mut windows = host.windows_mut();
                 let Some(w) = windows.iter_mut().find(|w| w.window_id == window_id) else {
@@ -609,6 +611,11 @@ pub fn drain_agent_commands<H: AgentHost>(host: &mut H, agent_state: &Arc<AgentS
                 w.chart.request_clone_share(&token);
                 eprintln!("[AgentCommand] CloneShare: window={}", window_id);
             }
+            // The share commands are the server's: without it there is
+            // nothing to open or clone, and nothing answers them.
+            #[cfg(not(feature = "cloud"))]
+            AgentCommand::OpenShare { .. } | AgentCommand::CloneShare { .. } => {}
+
 
             // ── Alerts (Arc C3, alerts-account-wide-and-telegram-delivery-
             // 2026-09-06) — all four operate on the shared `Arc<BackendCore>`

@@ -2735,10 +2735,12 @@ impl ChartApp {
                 self.request_screenshot();
             }
 
+            #[cfg(feature = "cloud")]
             ChartOutEvent::ShareLiveChart => {
                 self.request_share_live();
             }
 
+            #[cfg(feature = "cloud")]
             ChartOutEvent::ShareStreamChart => {
                 self.request_share_stream();
             }

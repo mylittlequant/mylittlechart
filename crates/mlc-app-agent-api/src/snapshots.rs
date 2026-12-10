@@ -15,11 +15,11 @@ use mlc_backend_shell_http::state::{
     WatchlistSnapshot, WatchlistEntry, WatchlistItemEntry,
     ConnectorSnapshot, ConnectorEntry,
     UiStateSnapshot, WindowUiState, UiAccountState, UiOverlayState,
-    UiEventsState, UiEventEntry, ActivePresetUiState, SharedChartUiState,
+    UiEventsState, UiEventEntry, ActivePresetUiState,
     AlertsUiState,
 };
 #[cfg(feature = "cloud")]
-use mlc_backend_shell_http::state::UiForumState;
+use mlc_backend_shell_http::state::{SharedChartUiState, UiForumState};
 use mlc_backend_indicator_engine::IndicatorParamValue;
 
 use crate::host::AgentHost;
@@ -454,11 +454,15 @@ pub fn update_ui_state_snapshot<H: AgentHost>(host: &H, agent_state: &AgentState
         let active_preset_id = panel_app.active_preset_id.clone();
         let active_preset = ActivePresetUiState {
             readonly: chart.is_readonly_tab(&active_preset_id),
+            #[cfg(feature = "cloud")]
             shared: chart.shared_chart_meta(&active_preset_id).map(|meta| SharedChartUiState {
                 token: meta.token.clone(),
                 owner_label: meta.owner_label.clone(),
                 rights: meta.rights.clone(),
             }),
+            // Without the server there is no shared chart.
+            #[cfg(not(feature = "cloud"))]
+            shared: None,
             id: active_preset_id,
         };
 

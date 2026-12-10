@@ -30,7 +30,7 @@ use super::tables::{
     POSITION_POINT_KEY_TABLE,
     SHELL_KEY_TABLE,
     CONCEPT_KEY_TABLE,
-    SHARE_VIEWER_KEY_TABLE,
+
 };
 // The server's own: checkout, admin, friends and the forum.
 #[cfg(feature = "cloud")]
@@ -39,6 +39,7 @@ use super::tables::{
     CHECKOUT_KEY_TABLE,
     FORUM_KEY_TABLE,
     FRIENDS_KEY_TABLE,
+    SHARE_VIEWER_KEY_TABLE,
 };
 
 // =============================================================================
@@ -3944,6 +3945,7 @@ impl uzor::i18n::Translate for CandlePatternShortKey {
 // Share Viewer Keys (boot-time reopen toast)
 // =============================================================================
 
+#[cfg(feature = "cloud")]
 /// Strings for the share-viewer's boot-time re-fetch toast
 /// (shared-tab-reload-anchor arc, 2026-09-23): shown when a shared tab that
 /// was open at the last save no longer resolves (404/410/403 — revoked,
@@ -3979,6 +3981,7 @@ pub enum ShareViewerKey {
     RightsNextShare = 10,
 }
 
+#[cfg(feature = "cloud")]
 impl ShareViewerKey {
     pub const COUNT: usize = 11;
 
@@ -3989,6 +3992,7 @@ impl ShareViewerKey {
     }
 }
 
+#[cfg(feature = "cloud")]
 impl uzor::i18n::Translate for ShareViewerKey {
     #[inline]
     fn translate(self, lang_index: usize) -> &'static str {

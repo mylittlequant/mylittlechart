@@ -427,9 +427,13 @@ pub fn process_event(
                         let wid = uzor::WidgetId::from(format!("toolbar:{}", btn_id));
                         toolbar_tooltip.update(Some(wid.clone()), time_ms, dropdown_open);
                         // The camcorder explains its own state: off, connecting,
-                        // live, viewing, error.
+                        // live, viewing, error. It exists with the server.
+                        #[cfg(feature = "cloud")]
+                        let stream_tip = Some(chart.share_stream_tooltip());
+                        #[cfg(not(feature = "cloud"))]
+                        let stream_tip: Option<&str> = None;
                         let tip = if btn_id == "share_stream" {
-                            Some(chart.share_stream_tooltip())
+                            stream_tip
                         } else {
                             mlc_core::toolbar::find_toolbar_tooltip(btn_id)
                         };

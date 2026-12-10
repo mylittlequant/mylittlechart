@@ -85,11 +85,11 @@ pub use keys::{
     ConceptKey,
     CandlePatternKey,
     CandlePatternShortKey,
-    ShareViewerKey,
+
 };
 // The server's own: they exist in a build that has the server.
 #[cfg(feature = "cloud")]
-pub use keys::{AdminKey, CheckoutKey, ForumKey, FriendsKey};
+pub use keys::{AdminKey, CheckoutKey, ForumKey, FriendsKey, ShareViewerKey};
 
 /// Set the active language. Updates uzor global lang-index.
 #[inline]
@@ -235,6 +235,7 @@ pub fn t_concept(key: ConceptKey) -> &'static str {
     key.get(current_language())
 }
 
+#[cfg(feature = "cloud")]
 /// Translate a share-viewer boot-time-reopen toast key using current global language
 #[inline]
 pub fn t_share_viewer(key: ShareViewerKey) -> &'static str {

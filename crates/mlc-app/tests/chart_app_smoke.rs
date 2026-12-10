@@ -764,6 +764,8 @@ async fn synced_sidebar_panel_resyncs_across_a_preset_switch_with_colliding_leaf
 // reactor (same two-stage cache-then-backfill sequence as Test 3) to prove
 // the shared window's viewport lands on the right edge like any other cold
 // hydration, not stuck at some other position.
+#[cfg(feature = "cloud")]
+// A chart opened from a share link exists with the server.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), tokio::test(flavor = "multi_thread", worker_threads = 2))]
 async fn shared_chart_viewport_snaps_to_right_edge_like_any_other_hydration() {
@@ -934,6 +936,8 @@ async fn shared_chart_viewport_snaps_to_right_edge_like_any_other_hydration() {
 // `open_shared_preset` before the host frame drains the slot. The second
 // LoadPreset must apply the queued preset before it collects the outgoing
 // grid, or the saved preset is overwritten with the unrestored window.
+#[cfg(feature = "cloud")]
+// A chart opened from a share link exists with the server.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), tokio::test(flavor = "multi_thread", worker_threads = 2))]
 async fn share_boot_second_load_preset_keeps_the_queued_preset() {

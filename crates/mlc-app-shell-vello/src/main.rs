@@ -264,6 +264,7 @@ struct PerWindowState {
     /// no `UpdaterHandle` — a per-window borrow, not `App`). Drained once per
     /// frame in `about_to_wait`, which is where `self.updater_handle` is
     /// reachable.
+    #[cfg(feature = "cloud")]
     pending_share_screenshot: Option<(String, Vec<u8>)>,
     modifiers: winit::keyboard::ModifiersState,
     drawing_capture: bool,
@@ -822,6 +823,7 @@ struct App<'s> {
     /// (`ChartApp::request_open_share` needs a live window to queue onto).
     /// See `main()`'s own comment for the parse rule and the single-instance
     /// gap this leaves open.
+    #[cfg(feature = "cloud")]
     pending_deep_link_share: Option<String>,
     /// Bare token of the most recent `UpdaterCommand::OpenShare` this shell
     /// sent — `mlc_updater::ShareOpenState::Opened` carries no token of its
@@ -829,6 +831,7 @@ struct App<'s> {
     /// where the apply block reads it back to fill
     /// `share_viewer::SharedChartMeta::token`. Only ever one open request in
     /// flight at a time, same assumption `ShareOpenState`'s own doc makes.
+    #[cfg(feature = "cloud")]
     pending_open_share_token: Option<String>,
 }
 
@@ -1781,7 +1784,9 @@ impl App<'_> {
             pending_switch_after_recovery: None,
             pending_recovery_master_key: None,
             pending_promote_after_recovery_key: false,
+            #[cfg(feature = "cloud")]
             pending_deep_link_share: None,
+            #[cfg(feature = "cloud")]
             pending_open_share_token: None,
         }
     }
@@ -2113,6 +2118,7 @@ impl App<'_> {
             screenshot_active_prev: false,
             unread_events_prev: false,
             pending_agent_screenshots: Vec::new(),
+            #[cfg(feature = "cloud")]
             pending_share_screenshot: None,
             modifiers: winit::keyboard::ModifiersState::default(),
             drawing_capture: false,
@@ -4136,6 +4142,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
         // `ChartApp` to queue onto). One-shot via `.take()`; the per-window
         // drain further down (next to `drain_pending_share_live`) picks up
         // the resulting `pending_open_share` and sends the actual command.
+        #[cfg(feature = "cloud")]
         if self.pending_deep_link_share.is_some() && !self.windows.is_empty() {
             if let Some(raw) = self.pending_deep_link_share.take() {
                 if let Some(pw) = self.system_event_window_mut() {
@@ -7197,6 +7204,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // failure only the toast fires. No dedicated UI slot exists for
             // this on either shell (there is no `ShareStatus` type) — the
             // system-event log is the whole feedback surface.
+            #[cfg(feature = "cloud")]
             if self.updater_handle.share_rx.has_changed().unwrap_or(false) {
                 let outcome = self.updater_handle.share_rx.borrow_and_update().clone();
                 match outcome {
@@ -7229,6 +7237,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // (`system_event_window_mut`, same "one window speaks for the
             // profile" choice that helper's own doc explains) rather than
             // just a clipboard write + a generic toast.
+            #[cfg(feature = "cloud")]
             if self.updater_handle.share_open_rx.has_changed().unwrap_or(false) {
                 let outcome = self.updater_handle.share_open_rx.borrow_and_update().clone();
                 match outcome {
@@ -7316,6 +7325,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // `open_tabs`/`readonly_preset_ids` are per-window `ChartApp`
             // fields, so the outcome must land on the SAME window that
             // installed the placeholder.
+            #[cfg(feature = "cloud")]
             if self.updater_handle.share_reopen_rx.has_changed().unwrap_or(false) {
                 let outcome = self.updater_handle.share_reopen_rx.borrow_and_update().clone();
                 match outcome {
@@ -8036,6 +8046,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // itself, and the clipboard write on success, happen in the
             // `share_rx` apply block below (a request here is fire-and-
             // forget from this call site's point of view).
+            #[cfg(feature = "cloud")]
             if pw.chart.drain_pending_share_live() {
                 let id = pw.chart.panel_app.active_preset_id.clone();
                 match self.core.presets().get(&id) {
@@ -8064,6 +8075,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // has no `UpdaterHandle` (it runs off a bare `&mut
             // PerWindowState`), so it stages the PNG bytes here instead of
             // sending the command itself.
+            #[cfg(feature = "cloud")]
             if let Some((title, png)) = pw.pending_share_screenshot.take() {
                 let _ = self
                     .updater_handle
@@ -8079,6 +8091,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // `ShareOpenState::Opened` carries no token of its own (one-shot
             // mailbox, mirroring `ShareState`), so the bare token is
             // remembered here for the apply block below to read back.
+            #[cfg(feature = "cloud")]
             if let Some(raw) = pw.chart.take_pending_open_share() {
                 let token = extract_share_token(&raw);
                 self.pending_open_share_token = Some(token.clone());
@@ -8087,6 +8100,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                     .cmd_tx
                     .send(mlc_updater::UpdaterCommand::OpenShare { token });
             }
+            #[cfg(feature = "cloud")]
             if let Some(raw) = pw.chart.take_pending_clone_share() {
                 let token = extract_share_token(&raw);
                 if !pw.chart.clone_open_share_locally(&token) {
@@ -8107,6 +8121,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // blocks above. The reply lands on `share_reopen_rx` below and
             // is routed back by `placeholder_id`, not by window, so it does
             // not matter that this loop iterates every window every frame.
+            #[cfg(feature = "cloud")]
             for pending in pw.chart.take_pending_reopen_shares() {
                 let _ = self.updater_handle.cmd_tx.send(mlc_updater::UpdaterCommand::ReopenShare {
                     token: pending.token,
@@ -8632,6 +8647,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
     }
 }
 
+#[cfg(feature = "cloud")]
 /// Parse a native share deep link off argv — `mylittlechart://share/<token>`
 /// or a bare `https://chart.example/?share=<token>` passed as a whole
 /// argument (native-share-viewer arc, `docs/mlc/plans/native-share-viewer-
@@ -8649,6 +8665,7 @@ fn parse_deep_link_share_argv() -> Option<String> {
     std::env::args().find(|a| a.starts_with("mylittlechart://share/") || a.contains("?share="))
 }
 
+#[cfg(feature = "cloud")]
 /// Normalize a raw share reference down to the bare token the server's
 /// `/api/share/{token}` routes take — a bare token, a full
 /// `https://chart.example/?share=<token>` URL, and a
@@ -8878,6 +8895,9 @@ fn main() {
     app.promote_proxy = Some(event_loop.create_proxy());
     // Native share deep link (see `parse_deep_link_share_argv`'s own doc) —
     // applied once the first window exists, in `about_to_wait`.
-    app.pending_deep_link_share = parse_deep_link_share_argv();
+    #[cfg(feature = "cloud")]
+    {
+        app.pending_deep_link_share = parse_deep_link_share_argv();
+    }
     event_loop.run_app(&mut app).expect("Event loop error");
 }
