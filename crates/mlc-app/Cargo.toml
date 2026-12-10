@@ -81,6 +81,7 @@ default = []
 cloud = ["mlc-core/cloud", "mlc-app-layout/cloud", "dep:mlc-cloud"]
 # Onion page — a web hosting that serves the wasm build on an onion vhost:
 # the Bybit first-paint seed, the onion sentence in feed errors and the
-# kline-socket display series after a failed REST load. Off by default: the
-# native GUI compiles none of it. Only `mylittlechart-app-shell-web` turns it on.
-onion = ["mlc-backend-data-bridge/onion", "mlc-backend/onion"]
+# kline-socket display series after a failed REST load. The server's: `onion`
+# brings `cloud`, so no build without the server carries it, and the native
+# GUI compiles none of it. Only `mylittlechart-app-shell-web` turns it on.
+onion = ["cloud", "mlc-backend-data-bridge/onion", "mlc-backend/onion"]

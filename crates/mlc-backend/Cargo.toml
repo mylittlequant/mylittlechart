@@ -11,8 +11,8 @@ name = "mlc_backend"
 
 [features]
 # Onion page (web hosting on an onion vhost): the display series may be fed
-# by the kline socket once REST has failed (`ws_kline_display`). Off by
-# default; `mylittlechart-app` turns it on with its own `onion`.
+# by the kline socket once REST has failed (`ws_kline_display`). The server's:
+# `mylittlechart-app` turns it on with its own `onion`, which brings `cloud`.
 onion = []
 
 [dependencies]

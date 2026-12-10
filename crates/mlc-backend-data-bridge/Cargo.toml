@@ -12,8 +12,16 @@ name = "mlc_backend_data_bridge"
 [features]
 # Onion page — a web hosting that serves the wasm build on an onion vhost:
 # the page check, the hosted-proxy opt-out and the onion sentence in feed
-# errors. Off by default: a native build compiles none of it.
-onion = ["digdigdig3/onion"]
+# errors. The server's: `mylittlechart-app` turns it on only with `cloud`,
+# and a native build compiles none of it.
+#
+# The sentence is this crate's own (`ONION_SENTENCE`). No manifest of this
+# workspace turns on the digger's `onion` feature: crates.io could not take
+# the package if one did — `mylittleindicators` pins `digdigdig3-core` where
+# that feature does not exist yet, and a graph holds one compatible version
+# of a crate. An onion hosting that wants the digger to name the reason
+# passes `digdigdig3/onion` on the web shell's command line (its README).
+onion = []
 
 [dependencies]
 web-time = "1"
