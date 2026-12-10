@@ -1,6 +1,6 @@
 [package]
 name = "mylittlechart-app-sidebar-content"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 license.workspace = true
 repository.workspace = true
@@ -11,8 +11,8 @@ name = "mlc_app_sidebar_content"
 
 [dependencies]
 web-time = "1"
-mlc-core = { version = "0.5.666", path = "../mlc-core", package = "mylittlechart-core" }
-mlc-app-layout = { version = "0.5.666", path = "../mlc-app-layout", package = "mylittlechart-app-layout" }
+mlc-core = { version = "0.5.667", path = "../mlc-core", package = "mylittlechart-core" }
+mlc-app-layout = { version = "0.5.667", path = "../mlc-app-layout", package = "mylittlechart-app-layout" }
 uzor = { version = "=1.5.57", path = "../../../uzor/uzor" }
 serde = { version = "1.0", features = ["derive"] }
 

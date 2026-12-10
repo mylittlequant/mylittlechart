@@ -11,9 +11,9 @@ name = "mlc_backend_test_harness"
 
 [dependencies]
 web-time = "1"
-mlc-backend = { version = "0.5.666", path = "../mlc-backend", package = "mylittlechart-backend" }
-mlc-backend-data-bridge = { version = "0.5.666", path = "../mlc-backend-data-bridge", package = "mylittlechart-backend-data-bridge" }
-mlc-core = { version = "0.5.666", path = "../mlc-core", package = "mylittlechart-core" }
+mlc-backend = { version = "0.5.667", path = "../mlc-backend", package = "mylittlechart-backend" }
+mlc-backend-data-bridge = { version = "0.5.667", path = "../mlc-backend-data-bridge", package = "mylittlechart-backend-data-bridge" }
+mlc-core = { version = "0.5.667", path = "../mlc-core", package = "mylittlechart-core" }
 digdigdig3 = { version = "=0.3.33", path = "../../../digdigdig3/crates/digdigdig3" }
 digdigdig3-station = { version = "=0.3.33", path = "../../../digdigdig3/crates/digdigdig3-station" }
 serde_json = "1"

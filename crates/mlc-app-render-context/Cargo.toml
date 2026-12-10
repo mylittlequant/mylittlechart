@@ -11,7 +11,7 @@ name = "mlc_app_render_context"
 
 [dependencies]
 uzor = { version = "=1.5.57", path = "../../../uzor/uzor" }
-mlc-core = { version = "0.5.666", path = "../mlc-core", package = "mylittlechart-core" }
+mlc-core = { version = "0.5.667", path = "../mlc-core", package = "mylittlechart-core" }
 
 [lints]
 workspace = true

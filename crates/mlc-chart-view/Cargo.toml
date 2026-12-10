@@ -10,12 +10,12 @@ publish = false
 name = "mlc_chart_view"
 
 [dependencies]
-mlc-core = { version = "0.5.666", path = "../mlc-core", package = "mylittlechart-core" }
+mlc-core = { version = "0.5.667", path = "../mlc-core", package = "mylittlechart-core" }
 uzor = { version = "=1.5.57", path = "../../../uzor/uzor", default-features = false, features = ["flow-flex", "flow-grid"] }
 uzor-framework = { version = "=1.5.57", path = "../../../uzor/uzor-framework", default-features = false }
 serde_json = { version = "1", optional = true }
 # Live data (feature `live`): one exchange through mlc's data bridge.
-mlc-backend-data-bridge = { version = "0.5.666", path = "../mlc-backend-data-bridge", package = "mylittlechart-backend-data-bridge", optional = true }
+mlc-backend-data-bridge = { version = "0.5.667", path = "../mlc-backend-data-bridge", package = "mylittlechart-backend-data-bridge", optional = true }
 digdigdig3 = { version = "=0.3.33", path = "../../../digdigdig3/crates/digdigdig3", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

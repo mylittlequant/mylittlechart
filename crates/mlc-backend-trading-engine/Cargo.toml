@@ -11,7 +11,7 @@ name = "mlc_backend_trading_engine"
 
 [dependencies]
 digdigdig3 = { version = "=0.3.33", path = "../../../digdigdig3/crates/digdigdig3" }
-mlc-core = { version = "0.5.666", path = "../mlc-core", package = "mylittlechart-core" }
+mlc-core = { version = "0.5.667", path = "../mlc-core", package = "mylittlechart-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

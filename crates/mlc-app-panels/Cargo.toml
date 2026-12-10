@@ -13,8 +13,8 @@ name = "mlc_app_panels"
 web-time = "1"
 serde = { version = "1.0", features = ["derive"] }
 uzor = { version = "=1.5.57", path = "../../../uzor/uzor" }
-mlc-core = { version = "0.5.666", path = "../mlc-core", package = "mylittlechart-core" }
-mlc-backend-trading-engine = { version = "0.5.666", path = "../mlc-backend-trading-engine", package = "mylittlechart-backend-trading-engine" }
+mlc-core = { version = "0.5.667", path = "../mlc-core", package = "mylittlechart-core" }
+mlc-backend-trading-engine = { version = "0.5.667", path = "../mlc-backend-trading-engine", package = "mylittlechart-backend-trading-engine" }
 # After Phase 2B step 2 (trades) + step 3 (orderbook): panels read directly from
 # dig3-station's Series<TradePoint> and OrderBookTracker.
 digdigdig3-station = { version = "=0.3.33", path = "../../../digdigdig3/crates/digdigdig3-station" }

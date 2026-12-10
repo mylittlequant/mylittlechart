@@ -24,7 +24,7 @@ onion = ["digdigdig3/onion"]
 [dependencies]
 web-time = "1"
 # Chart types (Bar, Timeframe, DataProvider trait)
-mlc-core = { version = "0.5.666", path = "../mlc-core", package = "mylittlechart-core" }
+mlc-core = { version = "0.5.667", path = "../mlc-core", package = "mylittlechart-core" }
 
 # Concurrent hash map for per-key tracker storage (ob_trackers)
 dashmap = "6"
