@@ -3464,8 +3464,9 @@ fn clipboard_write_text(text: &str) {
 /// cannot collect it before the callback fires, then it self-destructs.
 ///
 /// `max_edge` caps the longer side. The share-card route refuses a PNG above
-/// 2048 px or 2 MiB, so a card capture passes [`SHARE_CARD_MAX_EDGE`]. A
-/// clipboard, download, or screenshot-share body passes `None`.
+/// 2048 px or 2 MiB, so a card capture passes `SHARE_CARD_MAX_EDGE` (a
+/// `cloud` build's constant). A clipboard, download, or screenshot-share
+/// body passes `None`.
 ///
 /// Returns whether `toBlob` was started. A `false` means `consumer` will not
 /// run (crop failed, or the browser refused the encode).
@@ -3579,8 +3580,9 @@ fn screenshot_region_blob(
 
 /// Longer side of the PNG posted to `POST /api/share/{token}/preview`.
 /// The route rejects either side above 2048 and a body above 2 MiB; 1600
-/// stays under both for a chart crop.
-#[cfg(target_arch = "wasm32")]
+/// stays under both for a chart crop. Both callers are `cloud` code, so the
+/// constant is too: a build without the server carries none of it.
+#[cfg(all(target_arch = "wasm32", feature = "cloud"))]
 const SHARE_CARD_MAX_EDGE: u32 = 1600;
 
 /// Copies the current chart region (open space + scales, no chrome/toolbars/
