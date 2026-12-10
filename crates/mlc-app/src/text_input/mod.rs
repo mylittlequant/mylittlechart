@@ -173,30 +173,36 @@ pub const REDEEM_CODE: &str = mlc_app_layout::ui::modal_settings::REDEEM_CODE_FI
 /// by the server. Enter moves focus to `FORUM_BODY` (mirrors the wizard's
 /// passphrase→confirm Tab-chain, but on Enter since this field has no
 /// natural "next" key otherwise).
+#[cfg(feature = "cloud")]
 pub const FORUM_TITLE: &str = "forum_title";
 
 /// Forum compose view's body field — see [`FORUM_TITLE`]'s doc for the
 /// single-line limitation. 1–8192 bytes; Enter submits the new thread.
+#[cfg(feature = "cloud")]
 pub const FORUM_BODY: &str = "forum_body";
 
 /// Forum thread view's reply field — same single-line limitation as
 /// [`FORUM_TITLE`]. Enter submits the reply, mirroring [`REDEEM_CODE`]'s
 /// own Enter-submits idiom.
+#[cfg(feature = "cloud")]
 pub const FORUM_REPLY: &str = "forum_reply";
 
 /// Forum v2 Boards view's search box (`mlc_app_layout::layout::modals::
 /// forum_v2_overlay`). Enter submits the query.
+#[cfg(feature = "cloud")]
 pub const FORUM_SEARCH: &str = "forum_search";
 
 /// DM Conversation view's draft box (`mlc_app_layout::layout::modals::
 /// dm_overlay`) — plaintext only, encrypted by the shell before it ever
 /// reaches the wire. Enter sends.
+#[cfg(feature = "cloud")]
 pub const DM_DRAFT: &str = "dm_draft";
 
 /// DM List view's "start a conversation" peer field (`mlc_app_layout::
 /// layout::modals::dm_overlay`'s `draw_open_peer_row`, new this pass — W2
 /// drew no entry point for `DmRequest::Open` at all). A nick or public id;
 /// Enter opens (or resumes) the conversation.
+#[cfg(feature = "cloud")]
 pub const DM_PEER: &str = "dm_peer";
 
 /// DM chat-list header's own name filter (`mlc_app_layout::layout::modals::
@@ -205,25 +211,32 @@ pub const DM_PEER: &str = "dm_peer";
 /// name — never touches the server, unlike [`DM_PEER`]'s recipient
 /// lookup. Escape clears the field and drops focus (same idiom `DM_PEER`'s
 /// own Escape uses).
+#[cfg(feature = "cloud")]
 pub const DM_CHAT_FILTER: &str = "dm_chat_filter";
 
 /// New-group dialog title. Enter does not submit; the Create button does.
+#[cfg(feature = "cloud")]
 pub const DM_GROUP_TITLE: &str = "dm_group_title";
 
 /// New-group member search. Each change enqueues `SearchUsers` on the
 /// external provider. Enter does not submit.
+#[cfg(feature = "cloud")]
 pub const DM_GROUP_MEMBER: &str = "dm_group_member";
 
 /// New-channel dialog title.
+#[cfg(feature = "cloud")]
 pub const DM_CHANNEL_TITLE: &str = "dm_channel_title";
 
 /// New-channel topic. Empty stays `None` on create.
+#[cfg(feature = "cloud")]
 pub const DM_CHANNEL_TOPIC: &str = "dm_channel_topic";
 
 /// Public-channel directory search. Each change enqueues `SearchPublicRooms`.
+#[cfg(feature = "cloud")]
 pub const DM_JOIN_QUERY: &str = "dm_join_query";
 
 /// Folder editor name.
+#[cfg(feature = "cloud")]
 pub const DM_FOLDER_NAME: &str = "dm_folder_name";
 
 /// Webhook URL input (credentials modal). Replaces the decorative field of
@@ -384,19 +397,6 @@ pub fn known_field_ids() -> &'static [&'static str] {
         CONFIRM_PASSPHRASE,
         RECOVERY_KEY,
         ALERT_TG_TOKEN,
-        FORUM_TITLE,
-        FORUM_BODY,
-        FORUM_REPLY,
-        FORUM_SEARCH,
-        DM_DRAFT,
-        DM_PEER,
-        DM_CHAT_FILTER,
-        DM_GROUP_TITLE,
-        DM_GROUP_MEMBER,
-        DM_CHANNEL_TITLE,
-        DM_CHANNEL_TOPIC,
-        DM_JOIN_QUERY,
-        DM_FOLDER_NAME,
         CRED_WEBHOOK_URL,
         CRED_ADD_EXCHANGE,
         CRED_ADD_LABEL,
@@ -415,6 +415,9 @@ pub fn known_field_ids() -> &'static [&'static str] {
         ACCOUNT_NICK, REDEEM_CODE, ADMIN_MINT_DAYS, ADMIN_MINT_COUNT, ADMIN_MINT_NOTE, ADMIN_GRANT_NICK,
         ADMIN_GRANT_DAYS, ADMIN_GRANT_NOTE, ADMIN_USER_NICK, ADMIN_INVITE_NICK, ADMIN_INVITE_DAYS,
         ADMIN_INVITE_NOTE,
+        FORUM_TITLE, FORUM_BODY, FORUM_REPLY, FORUM_SEARCH, DM_DRAFT, DM_PEER, DM_CHAT_FILTER,
+        DM_GROUP_TITLE, DM_GROUP_MEMBER, DM_CHANNEL_TITLE, DM_CHANNEL_TOPIC, DM_JOIN_QUERY,
+        DM_FOLDER_NAME,
     ];
     #[cfg(not(feature = "cloud"))]
     const SERVER: &[&str] = &[];

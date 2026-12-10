@@ -227,8 +227,11 @@ fn register_all_text_fields(coord: &mut uzor::input::InputCoordinator) {
     // validate_forum_body}`) so a pasted overlong value is still editable
     // rather than silently truncated before the person sees the local
     // validation error.
+    #[cfg(feature = "cloud")]
     tf.register(text_input::FORUM_TITLE, TextFieldConfig::text().with_max_len(160));
+    #[cfg(feature = "cloud")]
     tf.register(text_input::FORUM_BODY, TextFieldConfig::text().with_max_len(4000));
+    #[cfg(feature = "cloud")]
     tf.register(text_input::FORUM_REPLY, TextFieldConfig::text().with_max_len(4000));
     // Forum v2's search box and DM's draft/peer boxes were added to
     // `TextFieldStore` geometry (`update_field`, `lib.rs`'s own per-frame
@@ -240,17 +243,27 @@ fn register_all_text_fields(coord: &mut uzor::input::InputCoordinator) {
     // a typed character. That silently broke Board search (found in review
     // of the shipped W1 build, owner 2026-09-09) and would have broken DM's
     // draft/peer boxes identically the first time anyone tried them.
+    #[cfg(feature = "cloud")]
     tf.register(text_input::FORUM_SEARCH, TextFieldConfig::text().with_max_len(200));
+    #[cfg(feature = "cloud")]
     tf.register(text_input::DM_DRAFT, TextFieldConfig::text().with_max_len(4000));
+    #[cfg(feature = "cloud")]
     tf.register(text_input::DM_PEER, TextFieldConfig::text().with_max_len(128));
     // Chat-list name filter (messenger UI-2b) — same registration gap
     // `FORUM_SEARCH`/`DM_DRAFT`/`DM_PEER`'s own comment above documents.
+    #[cfg(feature = "cloud")]
     tf.register(text_input::DM_CHAT_FILTER, TextFieldConfig::text().with_max_len(64));
+    #[cfg(feature = "cloud")]
     tf.register(text_input::DM_GROUP_TITLE, TextFieldConfig::text().with_max_len(80));
+    #[cfg(feature = "cloud")]
     tf.register(text_input::DM_GROUP_MEMBER, TextFieldConfig::text().with_max_len(64));
+    #[cfg(feature = "cloud")]
     tf.register(text_input::DM_CHANNEL_TITLE, TextFieldConfig::text().with_max_len(80));
+    #[cfg(feature = "cloud")]
     tf.register(text_input::DM_CHANNEL_TOPIC, TextFieldConfig::text().with_max_len(200));
+    #[cfg(feature = "cloud")]
     tf.register(text_input::DM_JOIN_QUERY, TextFieldConfig::text().with_max_len(64));
+    #[cfg(feature = "cloud")]
     tf.register(text_input::DM_FOLDER_NAME, TextFieldConfig::text().with_max_len(80));
     // Share settings nick box. Same contract as `DM_PEER`: `register` is
     // what makes `update_field` / `focus` / `on_char` actually land. A

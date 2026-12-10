@@ -80,7 +80,7 @@ pub fn start_server(
     // applied — merging this in further down picks up no auth/tier layer.
     let vault_router: Router = routes::vault::routes().with_state(state.clone());
 
-    let app: Router = Router::new()
+    let base = Router::new()
         .merge(tier_gate(routes::health::routes(), Tier::SignedIn))
         .merge(tier_gate(routes::apps::routes(), Tier::SignedIn))
         .merge(tier_gate(routes::bars::routes(), Tier::SignedIn))
@@ -95,8 +95,12 @@ pub fn start_server(
         .merge(tier_gate(routes::watchlists::routes(), Tier::SignedIn))
         .merge(tier_gate(routes::connectors_status::routes(), Tier::SignedIn))
         .merge(tier_gate(routes::ui::routes(), Tier::SignedIn))
-        .merge(tier_gate(routes::share::routes(), Tier::SignedIn))
-        .merge(tier_gate(routes::alerts::routes(), Tier::SignedIn))
+        .merge(tier_gate(routes::alerts::routes(), Tier::SignedIn));
+    // The share routes are the server's. They join the chain before the
+    // state is attached, like every route above.
+    #[cfg(feature = "cloud")]
+    let base = base.merge(tier_gate(routes::share::routes(), Tier::SignedIn));
+    let app: Router = base
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             track_access,

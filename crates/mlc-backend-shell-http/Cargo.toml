@@ -9,6 +9,14 @@ description = "Localhost Agent API for bar data, indicator snapshots, layout, an
 [lib]
 name = "mlc_backend_shell_http"
 
+[features]
+default = []
+# The share routes and the account, overlay and forum facts of the UI
+# snapshot are the server's: a build without it has no shared chart to
+# open or clone and no account to report. Everything else here — the
+# local routes and the agent keys — is the serverless agent API.
+cloud = []
+
 [dependencies]
 web-time = "1"
 log = "0.4"

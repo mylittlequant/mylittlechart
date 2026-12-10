@@ -684,6 +684,7 @@ pub enum AgentCommand {
     },
 
     // -- Share viewer (native-share-viewer arc, 2026-09-06) --
+    #[cfg(feature = "cloud")]
     /// Open a share link's frozen preset as a new, read-only tab in
     /// `window_id`. Routed to `ChartApp::request_open_share` (`mlc-app`'s
     /// `share_viewer` module); the shell drains the pending request and
@@ -693,6 +694,7 @@ pub enum AgentCommand {
         window_id: String,
         token: String,
     },
+    #[cfg(feature = "cloud")]
     /// Clone a share link into a new, writable preset of the caller's own
     /// in `window_id`. Routed to `ChartApp::request_clone_share`; the
     /// shell drains it, calls `POST /api/share/{token}/clone`, and applies
@@ -1054,7 +1056,9 @@ pub struct UiStateSnapshot {
 #[derive(Debug, Clone, Serialize)]
 pub struct WindowUiState {
     pub window_id: String,
+    #[cfg(feature = "cloud")]
     pub account: UiAccountState,
+    #[cfg(feature = "cloud")]
     pub overlay: UiOverlayState,
     /// `mlc_app::ChartApp::panel_to_str` spelling of `SidebarState::
     /// right_panel`; `None` when no right-sidebar panel is open.
@@ -1098,9 +1102,11 @@ pub struct ActivePresetUiState {
     pub readonly: bool,
     /// `None` for an ordinary (non-shared) tab, `Some` for a tab opened via
     /// `ChartApp::open_shared_preset` — mirrors `ChartApp::shared_chart_meta`.
+    #[cfg(feature = "cloud")]
     pub shared: Option<SharedChartUiState>,
 }
 
+#[cfg(feature = "cloud")]
 /// The share a read-only tab was opened from — the subset of
 /// `mlc_app::SharedChartMeta` the UI/agent surface needs: enough to label
 /// the tab and gate the "Clone" action on `rights` without exposing
@@ -1112,6 +1118,7 @@ pub struct SharedChartUiState {
     pub rights: Vec<String>,
 }
 
+#[cfg(feature = "cloud")]
 /// Signed-in / paid-tier facts, read from `UserSettingsState` +
 /// `CloudLoginState` + `CloudOverlayState` (cloud builds only for the last
 /// two — both default `false` in a non-cloud build).
@@ -1125,6 +1132,7 @@ pub struct UiAccountState {
     pub forum_entitled: bool,
 }
 
+#[cfg(feature = "cloud")]
 /// News/Download overlay state (cloud builds only — every field is the
 /// non-cloud default in a build without the `cloud` feature).
 #[derive(Debug, Clone, Default, Serialize)]
@@ -1139,6 +1147,7 @@ pub struct UiOverlayState {
     pub forum: UiForumState,
 }
 
+#[cfg(feature = "cloud")]
 /// Forum tab sub-state — paid-only communication board.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct UiForumState {

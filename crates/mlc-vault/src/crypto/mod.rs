@@ -28,23 +28,26 @@ pub const HKDF_SYNC_INFO: &[u8] = b"mylittlechart-sync-v1";
 /// HKDF info string binding a recovery key to a wrapped master key.
 pub const HKDF_RECOVERY_INFO: &[u8] = b"mylittlechart-recovery-v1";
 
+#[cfg(feature = "cloud")]
 /// HKDF info string prefix binding a derived key to one DM conversation —
-/// see [`crate::dm::conversation_key`]. The conversation id is appended
+/// see `crate::dm::conversation_key`. The conversation id is appended
 /// after this prefix so each conversation gets a distinct derived key even
 /// when both parties' identity keys are reused across many conversations.
 pub const HKDF_DM_INFO: &[u8] = b"mylittlechart-dm-v1";
 
+#[cfg(feature = "cloud")]
 /// HKDF info string binding a DM identity keypair to the vault key it is
-/// derived from — see [`crate::dm::DmIdentity::from_vault_key`]. Deliberately
+/// derived from — see `crate::dm::DmIdentity::from_vault_key`. Deliberately
 /// a distinct string (own spacing/naming convention) from the other
 /// `HKDF_*_INFO` constants above: it domain-separates the DM identity scalar
 /// from the vault key, the sync key, and the recovery-wrap key, all derived
 /// from related material one HKDF call away from each other.
 pub const HKDF_DM_IDENTITY_INFO: &[u8] = b"mylittlechart dm identity v1";
 
+#[cfg(feature = "cloud")]
 /// HKDF info string prefix binding a derived key to one group epoch's
-/// key-wrap — see [`crate::group::wrap_group_key`]/[`crate::group::
-/// unwrap_group_key`]. The group (conversation) id and epoch number are
+/// key-wrap — see `crate::group::wrap_group_key`/`crate::group::
+/// unwrap_group_key`. The group (conversation) id and epoch number are
 /// appended after this prefix (own delimiter, see that module) so wrapping
 /// the same raw group key for the same two identities under a different
 /// group or a different epoch always derives a different AES key —
@@ -53,17 +56,19 @@ pub const HKDF_DM_IDENTITY_INFO: &[u8] = b"mylittlechart dm identity v1";
 /// conversation id.
 pub const HKDF_GROUP_WRAP_INFO: &[u8] = b"mylittlechart-group-wrap-v1";
 
+#[cfg(feature = "cloud")]
 /// HKDF info string prefix binding a channel's Ed25519 signing identity to
-/// the vault key it is derived from — see [`crate::channel::
-/// ChannelSigningIdentity::from_vault_key`]. The channel id is appended
+/// the vault key it is derived from — see `crate::channel::
+/// ChannelSigningIdentity::from_vault_key`. The channel id is appended
 /// after this prefix (same reasoning as [`HKDF_GROUP_WRAP_INFO`]) so the
 /// same vault derives an unrelated signing key per channel it owns.
 /// Distinct from [`HKDF_DM_IDENTITY_INFO`] — a channel signing key and a
 /// DM identity key must never coincide even for the same vault.
 pub const HKDF_CHANNEL_SIGNING_INFO: &[u8] = b"mylittlechart channel signing v1";
 
+#[cfg(feature = "cloud")]
 /// HKDF info string prefix binding a derived key to one device's messenger
-/// record-sealing key — see [`crate::messenger::MessengerSecrets::derive`].
+/// record-sealing key — see `crate::messenger::MessengerSecrets::derive`.
 /// The device id is appended after this prefix (same convention as
 /// [`HKDF_GROUP_WRAP_INFO`]/[`HKDF_CHANNEL_SIGNING_INFO`] above): every
 /// record `mlc-messenger`'s own store persists is scoped to one device
@@ -77,8 +82,9 @@ pub const HKDF_CHANNEL_SIGNING_INFO: &[u8] = b"mylittlechart channel signing v1"
 /// never collide).
 pub const HKDF_MESSENGER_STORE_INFO: &[u8] = b"mylittlechart-messenger-store-v1";
 
+#[cfg(feature = "cloud")]
 /// HKDF info string binding the messenger's server-side key-backup key —
-/// see [`crate::messenger::MessengerSecrets::derive`]. Unlike
+/// see `crate::messenger::MessengerSecrets::derive`. Unlike
 /// [`HKDF_MESSENGER_STORE_INFO`], no id is ever appended to this one: the
 /// whole point of a key backup is that every device of the same account
 /// recovers the SAME key from its own vault key alone, with nothing

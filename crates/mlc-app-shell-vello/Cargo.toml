@@ -114,6 +114,8 @@ cloud = [
     "mlc-app-input-shell/cloud",
     "mlc-app-agent-api/cloud",
     "dep:mlc-updater",
+    "mlc-vault/cloud",
+    "mlc-backend-shell-http/cloud",
 ]
 
 [lints]

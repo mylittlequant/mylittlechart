@@ -78,7 +78,7 @@ workspace = true
 
 [features]
 default = []
-cloud = ["mlc-core/cloud", "mlc-app-layout/cloud", "dep:mlc-cloud"]
+cloud = ["mlc-core/cloud", "mlc-app-layout/cloud", "mlc-vault/cloud", "dep:mlc-cloud"]
 # Onion page — a web hosting that serves the wasm build on an onion vhost:
 # the Bybit first-paint seed, the onion sentence in feed errors and the
 # kline-socket display series after a failed REST load. The server's: `onion`

@@ -14,12 +14,12 @@ use mlc_backend_shell_http::state::{
     IndicatorSnapshot, IndicatorInstanceSnapshot, IndicatorOutputSnapshot,
     WatchlistSnapshot, WatchlistEntry, WatchlistItemEntry,
     ConnectorSnapshot, ConnectorEntry,
-    UiStateSnapshot, WindowUiState, UiAccountState, UiOverlayState,
+    UiStateSnapshot, WindowUiState,
     UiEventsState, UiEventEntry, ActivePresetUiState,
     AlertsUiState,
 };
 #[cfg(feature = "cloud")]
-use mlc_backend_shell_http::state::{SharedChartUiState, UiForumState};
+use mlc_backend_shell_http::state::{SharedChartUiState, UiAccountState, UiForumState, UiOverlayState};
 use mlc_backend_indicator_engine::IndicatorParamValue;
 
 use crate::host::AgentHost;
@@ -356,21 +356,22 @@ pub fn update_ui_state_snapshot<H: AgentHost>(host: &H, agent_state: &AgentState
         let chart = w.chart;
         let panel_app = &chart.panel_app;
 
-        let signed_in = panel_app.user_settings_state.account_signed_in;
-        let label = if panel_app.user_settings_state.account_label.is_empty() {
-            None
-        } else {
-            Some(panel_app.user_settings_state.account_label.clone())
-        };
+        // The account is the server's: a build without it reports none.
         #[cfg(feature = "cloud")]
-        let (is_paid, forum_entitled) = (
-            panel_app.cloud_login_state.is_paid,
-            panel_app.cloud_overlay_state.forum_entitled,
-        );
-        #[cfg(not(feature = "cloud"))]
-        let (is_paid, forum_entitled) = (false, false);
-
-        let account = UiAccountState { signed_in, label, is_paid, forum_entitled };
+        let account = {
+            let signed_in = panel_app.user_settings_state.account_signed_in;
+            let label = if panel_app.user_settings_state.account_label.is_empty() {
+                None
+            } else {
+                Some(panel_app.user_settings_state.account_label.clone())
+            };
+            UiAccountState {
+                signed_in,
+                label,
+                is_paid: panel_app.cloud_login_state.is_paid,
+                forum_entitled: panel_app.cloud_overlay_state.forum_entitled,
+            }
+        };
 
         #[cfg(feature = "cloud")]
         let overlay = {
@@ -421,8 +422,6 @@ pub fn update_ui_state_snapshot<H: AgentHost>(host: &H, agent_state: &AgentState
                 },
             }
         };
-        #[cfg(not(feature = "cloud"))]
-        let overlay = UiOverlayState::default();
 
         let right_panel = mlc_app::ChartApp::panel_to_str(chart.sidebar_state.right_panel);
 
@@ -460,15 +459,14 @@ pub fn update_ui_state_snapshot<H: AgentHost>(host: &H, agent_state: &AgentState
                 owner_label: meta.owner_label.clone(),
                 rights: meta.rights.clone(),
             }),
-            // Without the server there is no shared chart.
-            #[cfg(not(feature = "cloud"))]
-            shared: None,
             id: active_preset_id,
         };
 
         snap.windows.push(WindowUiState {
             window_id: w.window_id.to_string(),
+            #[cfg(feature = "cloud")]
             account,
+            #[cfg(feature = "cloud")]
             overlay,
             right_panel,
             events,

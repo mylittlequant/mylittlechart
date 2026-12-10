@@ -9,6 +9,7 @@ pub mod indicators;
 pub mod indicators_crud;
 pub mod primitives;
 pub mod screenshot;
+#[cfg(feature = "cloud")]
 pub mod share;
 pub mod ui;
 pub mod vault;

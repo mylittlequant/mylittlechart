@@ -31,7 +31,7 @@ default = []
 # `mlc-app-shell-vello`'s own `cloud` feature exactly, same reasoning as
 # that crate's Cargo.toml doc: an opt-in flag nothing forwards is a switch
 # that silently strips the code from every shipped binary.
-cloud = ["mlc-app/cloud", "mlc-app-layout/cloud"]
+cloud = ["mlc-app/cloud", "mlc-app-layout/cloud", "mlc-backend-shell-http/cloud"]
 
 [lints]
 workspace = true

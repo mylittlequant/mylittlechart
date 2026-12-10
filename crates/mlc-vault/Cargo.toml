@@ -10,6 +10,16 @@ description = "Zero-trust blob primitives — AES-GCM, HKDF, PBKDF2 + sealed vau
 name = "mlc_vault"
 path = "src/lib.rs"
 
+[features]
+default = []
+# The messenger's and the account's keys — `account_key`, `dm`, `group`,
+# `channel`, `messenger` — exist only with the server: they sign for a
+# Matrix identity, wrap group keys for other members and seal the record
+# store the messenger keeps. Without it the crate is the local vault and
+# nothing more: key derivation, sealed blobs, the secret store. The two
+# curve libraries come with the server's modules only.
+cloud = ["dep:curve25519-dalek", "dep:ed25519-dalek"]
+
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -42,7 +52,7 @@ subtle = "2"
 # verification elsewhere in the workspace), so depending on it directly here
 # promotes an already-vetted, already-locked crate rather than adding a
 # second curve implementation for the same math.
-curve25519-dalek = "4"
+curve25519-dalek = { version = "4", optional = true }
 # Ed25519 (channel post signing, `src/channel.rs`) via `SigningKey`/
 # `VerifyingKey`. Already a `[workspace.dependencies]` entry (pinned to
 # 2.2.0 in the lockfile, `features = ["std"]`) — `mlc-updater` already
@@ -50,7 +60,7 @@ curve25519-dalek = "4"
 # `curve25519-dalek` above is already pulled in transitively through it.
 # Depending on it directly here (rather than duplicating its primitives)
 # promotes an already-vetted, already-locked crate.
-ed25519-dalek.workspace = true
+ed25519-dalek = { workspace = true, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-sys = { version = "0.3", features = ["Window", "Storage"] }
