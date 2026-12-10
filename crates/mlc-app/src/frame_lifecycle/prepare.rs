@@ -1684,6 +1684,7 @@ fn classify_label(msg: &str) -> Option<&'static str> {
     // started" rather than a mid-session drop.
     // Onion entry. The hosted proxy is not used, so a venue the browser
     // cannot read says so instead of a proxy failure.
+    #[cfg(feature = "onion")]
     if l.contains("not available over tor") {
         return Some("Not available over Tor");
     }
