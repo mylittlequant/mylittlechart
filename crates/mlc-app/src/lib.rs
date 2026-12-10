@@ -15,6 +15,7 @@
 //! ```
 
 pub mod active_series;
+#[cfg(feature = "cloud")]
 pub mod admin;
 pub mod agent;
 
@@ -42,6 +43,7 @@ pub mod chart_panel_app;
 mod messenger_bridge;
 #[cfg(feature = "cloud")]
 mod messenger_dialogs;
+#[cfg(feature = "cloud")]
 mod checkout;
 #[cfg(feature = "cloud")]
 pub mod checkout_bridge;
@@ -191,6 +193,7 @@ fn register_all_text_fields(coord: &mut uzor::input::InputCoordinator) {
     // Account nickname: 3-24 chars per `validate_nick`'s own rule; the box
     // accepts a little more so a pasted overlong value is still editable
     // rather than silently truncated before the person even sees the error.
+    #[cfg(feature = "cloud")]
     tf.register(text_input::ACCOUNT_NICK, TextFieldConfig::text().with_max_len(32));
     tf.register(text_input::ALERT_TG_TOKEN, TextFieldConfig::text());
     // Credentials modal: webhook URL edit + "add key" form fields.
@@ -209,6 +212,7 @@ fn register_all_text_fields(coord: &mut uzor::input::InputCoordinator) {
     // accepts a little more so a pasted code with a stray character
     // is still editable rather than silently truncated, and the
     // server normalises what finally arrives.
+    #[cfg(feature = "cloud")]
     tf.register(text_input::REDEEM_CODE, TextFieldConfig::text().with_max_len(32));
     // Forum compose/reply fields (paid-only tab). Max lengths generous
     // above the server's own bound (title 120, body 8192 — see
@@ -244,16 +248,21 @@ fn register_all_text_fields(coord: &mut uzor::input::InputCoordinator) {
     // Share settings nick box. Same contract as `DM_PEER`: `register` is
     // what makes `update_field` / `focus` / `on_char` actually land. A
     // field that is only drawn and never registered cannot take a caret.
+    #[cfg(feature = "cloud")]
     tf.register(text_input::SHARE_SETTINGS_NICK, TextFieldConfig::text().with_max_len(64));
     // Account key of an anonymous account: 26 characters in groups of four;
     // the box takes a little more so a pasted key with spaces stays editable.
+    #[cfg(feature = "cloud")]
     tf.register(text_input::CHECKOUT_KEY_INPUT, TextFieldConfig::text().with_max_len(64));
+    #[cfg(feature = "cloud")]
     tf.register(text_input::FRIENDS_NICK, TextFieldConfig::text().with_max_len(64));
     // Friends redeem box: a whole pasted invite link fits.
+    #[cfg(feature = "cloud")]
     tf.register(text_input::FRIENDS_INVITE_CODE, TextFieldConfig::text().with_max_len(200));
     // Admin tab (Settings -> Admin): the seven inputs, capped by the tab's own
     // bounds (`AdminField::max_len`). Registered for the same reason as every
     // field above: an unregistered id can never hold a rect or a caret.
+    #[cfg(feature = "cloud")]
     for field in mlc_app_layout::ui::admin_tab::AdminField::ALL {
         tf.register(field.id(), TextFieldConfig::text().with_max_len(field.max_len()));
     }
@@ -5979,6 +5988,7 @@ impl ChartApp {
     }
 
     /// The share list could not be fetched or a Shares action failed.
+    #[cfg(feature = "cloud")]
     pub fn set_share_rows_error(&mut self, message: String) {
         self.panel_app.user_settings_state.share_status = message.clone();
         self.panel_app.share_settings_state.status = message;
@@ -6011,6 +6021,7 @@ impl ChartApp {
         }
     }
 
+    #[cfg(feature = "cloud")]
     pub fn share_settings_nick_query(&self) -> Option<String> {
         if !self.panel_app.share_settings_state.is_open {
             return None;
@@ -6026,10 +6037,12 @@ impl ChartApp {
         )
     }
 
+    #[cfg(feature = "cloud")]
     pub fn set_share_lookup_hits(&mut self, hits: Vec<(String, String)>) {
         self.panel_app.share_settings_state.hits = hits;
     }
 
+    #[cfg(feature = "cloud")]
     pub fn friends_nick_query(&self) -> Option<String> {
         let st = &self.panel_app.user_settings_state;
         if !st.is_open || st.active_tab != mlc_app_layout::ui::modal_settings::UserSettingsTab::Friends {
@@ -6039,26 +6052,31 @@ impl ChartApp {
         Some(self.input_coordinator.borrow().text_fields().text(&wid).trim().to_string())
     }
 
+    #[cfg(feature = "cloud")]
     pub fn set_friend_hits(&mut self, hits: Vec<String>) {
         self.panel_app.user_settings_state.friend_hits = hits;
     }
 
     /// What is in the Friends tab's redeem box (a pasted invite link or code).
+    #[cfg(feature = "cloud")]
     pub fn friends_invite_code(&self) -> String {
         let wid = uzor::WidgetId::from(crate::text_input::FRIENDS_INVITE_CODE);
         self.input_coordinator.borrow().text_fields().text(&wid).trim().to_string()
     }
 
     /// Empty the redeem box once its link was used.
+    #[cfg(feature = "cloud")]
     pub fn clear_friends_invite_code(&mut self) {
         let wid = uzor::WidgetId::from(crate::text_input::FRIENDS_INVITE_CODE);
         self.input_coordinator.borrow_mut().text_fields_mut().clear(&wid);
     }
 
+    #[cfg(feature = "cloud")]
     pub fn set_share_settings_note(&mut self, note: String) {
         self.panel_app.share_settings_state.status = note;
     }
 
+    #[cfg(feature = "cloud")]
     pub fn grant_share_nick(&mut self, nick: &str, tiers: &[&str]) {
         let tiers: Vec<String> = tiers
             .iter()
@@ -10977,7 +10995,7 @@ impl ChartApp {
                         cursor_visible: cursor_blink && focused,
                     }
                 };
-                let (pf_new_profile_name, pf_profile_rename, pf_new_passphrase, pf_confirm_passphrase, pf_recovery_key, pf_recovery_key_reveal, pf_account_nick) = {
+                let (pf_new_profile_name, pf_profile_rename, pf_new_passphrase, pf_confirm_passphrase, pf_recovery_key, pf_recovery_key_reveal) = {
                     let uss = &self.panel_app.user_settings_state;
                     (
                         populate_proxy(text_input::NEW_PROFILE_NAME, tf, uss.new_profile_name_focused),
@@ -10991,8 +11009,13 @@ impl ChartApp {
                         // bool every frame is safe — see `RECOVERY_KEY_DISPLAY`'s
                         // own doc for why the two fields are not the same id.
                         populate_proxy(text_input::RECOVERY_KEY_DISPLAY, tf, uss.recovery_key_display_focused),
-                        populate_proxy(text_input::ACCOUNT_NICK, tf, uss.nick_edit_focused),
                     )
+                };
+                // The Account tab's nick box is the server's.
+                #[cfg(feature = "cloud")]
+                let pf_account_nick = {
+                    let uss = &self.panel_app.user_settings_state;
+                    populate_proxy(text_input::ACCOUNT_NICK, tf, uss.nick_edit_focused)
                 };
                 let uss_mut = &mut self.panel_app.user_settings_state;
                 uss_mut.new_profile_name_render = pf_new_profile_name;
@@ -11001,7 +11024,10 @@ impl ChartApp {
                 uss_mut.confirm_passphrase_render = pf_confirm_passphrase;
                 uss_mut.recovery_key_display_render = pf_recovery_key;
                 uss_mut.recovery_key_reveal_render = pf_recovery_key_reveal;
-                uss_mut.nick_edit_render = pf_account_nick;
+                #[cfg(feature = "cloud")]
+                {
+                    uss_mut.nick_edit_render = pf_account_nick;
+                }
             }
 
             // Wave 3 — alert token field
@@ -12101,8 +12127,6 @@ impl ChartApp {
                     // unprefixed content-item id, see `input/mod.rs`'s
                     // `VAULT_TEXT_FIELDS` comment for why.
                     (text_input::KEY_LABEL_INPUT, "key_label"),
-                    (text_input::FRIENDS_NICK, "friend_nick"),
-                    (text_input::FRIENDS_INVITE_CODE, "friend_code"),
                 ];
                 for &(store_id, ui_id) in VAULT_FIELDS {
                     if let Some((_, rect)) = us.content_items.iter().find(|(k, _)| k.as_str() == ui_id) {
@@ -12120,8 +12144,8 @@ impl ChartApp {
                 }
             }
             // Profile Manager cluster (new profile name, inline rename,
-            // new/confirm passphrase, recovery key entry + reveal, account
-            // nickname) — the SAME gap `VAULT_FIELDS` closed for the
+            // new/confirm passphrase, recovery key entry + reveal) — the
+            // SAME gap `VAULT_FIELDS` closed for the
             // credentials fields above, still open here (stale-focus audit
             // 2026-09-23): `profile_manager.rs`/`user_settings.rs` already
             // push every one of these into `content_items`/
@@ -12150,13 +12174,6 @@ impl ChartApp {
                     // "profile_mgr:confirm_recovery_input": ConfirmRecoveryKey page.
                     (text_input::RECOVERY_KEY, &["profile_mgr:recovery_key_input", "profile_mgr:confirm_recovery_input"]),
                     (text_input::RECOVERY_KEY_DISPLAY, &["profile_mgr:recovery_key_display"]),
-                    (text_input::ACCOUNT_NICK, &["user_settings:account_nick_input"]),
-                    // Account tab's gift/trial code box (owner ruling
-                    // 2026-09-23: moved here from the old cloud-login
-                    // overlay, which stamped `REDEEM_CODE` via its own
-                    // `fr.cloud_login.redeem_input_rect` — now gone with the
-                    // overlay's own copy of this field).
-                    (text_input::REDEEM_CODE, &["user_settings:account_redeem_input"]),
                 ];
                 for &(store_id, ui_ids) in PROFILE_MGR_FIELDS {
                     for &ui_id in ui_ids {
@@ -12176,18 +12193,29 @@ impl ChartApp {
                     }
                 }
             }
-            // Admin tab inputs: the renderer publishes each rect under the
-            // field's own hit id (`AdminField::content_key`), the same shape
-            // as the Account tab's gift-code box above.
+            // The server's own tabs of the same modal — Admin, Friends and
+            // Account — close the same gap on `VAULT_FIELDS`' two-column
+            // shape. Admin's renderer publishes each rect under the field's
+            // own hit id (`AdminField::content_key`); the rest go by click id.
+            #[cfg(feature = "cloud")]
             if let Some(ref us) = fr.user_settings {
-                for field in mlc_app_layout::ui::admin_tab::AdminField::ALL {
-                    let ui_id = field.content_key();
+                use mlc_app_layout::ui::admin_tab::AdminField;
+                let by_click = [
+                    (text_input::FRIENDS_NICK, "friend_nick"),
+                    (text_input::FRIENDS_INVITE_CODE, "friend_code"),
+                    (text_input::ACCOUNT_NICK, "user_settings:account_nick_input"),
+                    (text_input::REDEEM_CODE, "user_settings:account_redeem_input"),
+                ];
+                let mut server_fields: Vec<(&str, String)> =
+                    AdminField::ALL.iter().map(|f| (f.id(), f.content_key())).collect();
+                server_fields.extend(by_click.iter().map(|(store_id, ui_id)| (*store_id, ui_id.to_string())));
+                for (store_id, ui_id) in server_fields {
                     if let Some((_, rect)) = us.content_items.iter().find(|(k, _)| *k == ui_id) {
                         let char_positions = us.input_char_positions.iter()
                             .find(|(k, _)| *k == ui_id)
                             .map(|(_, v)| v.clone())
                             .unwrap_or_default();
-                        let wid = WidgetId::from(field.id());
+                        let wid = WidgetId::from(store_id);
                         self.input_coordinator.borrow_mut().text_fields_mut().update_field(
                             &wid,
                             (rect.x, rect.y, rect.width, rect.height),
@@ -12223,6 +12251,7 @@ impl ChartApp {
             // so a click via the generic `on_drag_start(x, y)` path
             // (`panel_click.rs`'s `"share_open:input"` arm) could never find
             // this field's rect either (stale-focus audit 2026-09-23).
+            #[cfg(feature = "cloud")]
             if let Some(ref so) = fr.share_open {
                 let wid = WidgetId::from(text_input::SHARE_OPEN_INPUT);
                 self.input_coordinator.borrow_mut().text_fields_mut().update_field(
@@ -12231,6 +12260,7 @@ impl ChartApp {
                     so.char_x_positions.clone(),
                 );
             }
+            #[cfg(feature = "cloud")]
             if let Some(ref co) = fr.checkout {
                 // The account-key box exists on the key-entry page only.
                 if co.input_rect.width > 0.0 {
@@ -12242,6 +12272,7 @@ impl ChartApp {
                     );
                 }
             }
+            #[cfg(feature = "cloud")]
             if let Some(ref ss) = fr.share_settings {
                 let wid = WidgetId::from(text_input::SHARE_SETTINGS_NICK);
                 self.input_coordinator.borrow_mut().text_fields_mut().update_field(

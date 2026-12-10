@@ -104,9 +104,6 @@ impl ChartApp {
                 | CRED_ADD_API_SECRET
                 | CRED_ADD_PASSPHRASE
                 | PROFILE_RENAME
-                | ACCOUNT_NICK
-                | REDEEM_CODE
-                | CHECKOUT_KEY_INPUT
                 | NEW_PASSPHRASE
                 | NEW_PROFILE_NAME
                 | RECOVERY_KEY
@@ -119,11 +116,9 @@ impl ChartApp {
                 | AGENT_PTY
                 | AGENT_CHAT
         );
-        // `REDEEM_CODE` moved out of this cfg block 2026-09-23: the row it
-        // drives is the Settings → Account tab now (`ACCOUNT_NICK`'s own
-        // neighbor above), not the cloud-only login overlay — see
-        // `RedeemStatus`'s own doc. The three Forum fields and the two DM
-        // fields (paid-only tab) are still genuinely cloud-only.
+        // The server's fields: the Forum and DM ones, and the account tab's
+        // nick and gift-code boxes with the checkout's key box and the
+        // Friends tab's two. None of the field ids exists without the server.
         #[cfg(feature = "cloud")]
         {
             is_early_field |= matches!(
@@ -138,10 +133,16 @@ impl ChartApp {
                     | SHARE_SETTINGS_NICK
                     | FRIENDS_NICK
                     | FRIENDS_INVITE_CODE
+                    | ACCOUNT_NICK
+                    | REDEEM_CODE
+                    | CHECKOUT_KEY_INPUT
             );
         }
         // The Admin tab's seven inputs (`mlc_app_layout::ui::admin_tab`).
-        is_early_field |= mlc_app_layout::ui::admin_tab::AdminField::from_id(focused_id.as_str()).is_some();
+        #[cfg(feature = "cloud")]
+        {
+            is_early_field |= mlc_app_layout::ui::admin_tab::AdminField::from_id(focused_id.as_str()).is_some();
+        }
         if !is_early_field {
             return false;
         }
@@ -273,6 +274,7 @@ impl ChartApp {
             }
             return;
         }
+        #[cfg(feature = "cloud")]
         if let Some(field) = mlc_app_layout::ui::admin_tab::AdminField::from_id(id.as_str()) {
             self.text_action_admin_field(field, ch, action);
             return;
@@ -288,8 +290,11 @@ impl ChartApp {
             RECOVERY_KEY                     => self.text_action_recovery_key(ch, action),
             NEW_PROFILE_NAME                 => self.text_action_new_profile_name(ch, action),
             PROFILE_RENAME                   => self.text_action_profile_rename(action),
+            #[cfg(feature = "cloud")]
             ACCOUNT_NICK                     => self.text_action_account_nick(ch, action),
+            #[cfg(feature = "cloud")]
             REDEEM_CODE                      => self.text_action_redeem_code(ch, action),
+            #[cfg(feature = "cloud")]
             CHECKOUT_KEY_INPUT               => self.text_action_checkout_key(ch, action),
             SYMBOL_SEARCH | INDICATOR_SEARCH | COMPARE_SEARCH
                                              => self.text_action_search_overlay(action),
@@ -319,7 +324,9 @@ impl ChartApp {
             DM_JOIN_QUERY                     => self.text_action_dm_join_query(ch, action),
             #[cfg(feature = "cloud")]
             SHARE_SETTINGS_NICK               => self.text_action_share_settings_nick(ch, action),
+            #[cfg(feature = "cloud")]
             FRIENDS_NICK                      => self.text_action_friends_nick(ch, action),
+            #[cfg(feature = "cloud")]
             FRIENDS_INVITE_CODE               => self.text_action_friends_invite_code(ch, action),
             ALERT_TG_TOKEN                   => self.text_action_alert_token(ch, action),
             CRED_WEBHOOK_URL                 => self.text_action_cred_webhook_url(ch, action),
@@ -862,6 +869,7 @@ impl ChartApp {
     /// discards whatever was typed: unlike `REDEEM_CODE` (an always-visible
     /// box, so Escape there only blurs), this field only exists while
     /// `nick_edit_mode` is true, so there is a mode to leave.
+    #[cfg(feature = "cloud")]
     fn text_action_account_nick(&mut self, ch: char, action: TextAction) {
         let submit = |chart: &mut ChartApp| {
             let wid = WidgetId::from(crate::text_input::ACCOUNT_NICK);
@@ -1066,6 +1074,7 @@ impl ChartApp {
     /// The text is deliberately left in place on submit. The shell reads it
     /// when it drains the flag, and if the code is refused the person can fix
     /// one character rather than retype ten.
+    #[cfg(feature = "cloud")]
     fn text_action_redeem_code(&mut self, ch: char, action: TextAction) {
         let submit = |chart: &mut ChartApp| {
             let wid = WidgetId::from(crate::text_input::REDEEM_CODE);
@@ -1094,6 +1103,7 @@ impl ChartApp {
 
     /// The checkout modal's account-key box. Enter signs in; Escape leaves the
     /// modal (the box is cleared by the checkout's own per-frame release).
+    #[cfg(feature = "cloud")]
     fn text_action_checkout_key(&mut self, ch: char, action: TextAction) {
         if ch == '\r' || ch == '\n' {
             self.checkout_submit_key();
@@ -1560,6 +1570,7 @@ impl ChartApp {
     }
 
     /// Friends-tab nick search. Escape clears the box and the hit list.
+    #[cfg(feature = "cloud")]
     fn text_action_friends_nick(&mut self, ch: char, action: TextAction) {
         let cancel = |chart: &mut ChartApp| {
             let wid = WidgetId::from(crate::text_input::FRIENDS_NICK);
@@ -1577,6 +1588,7 @@ impl ChartApp {
     }
 
     /// Friends-tab redeem box. Enter redeems what was pasted; Escape leaves it.
+    #[cfg(feature = "cloud")]
     fn text_action_friends_invite_code(&mut self, ch: char, action: TextAction) {
         let submit = |chart: &mut ChartApp| {
             if !chart.friends_invite_code().is_empty() {

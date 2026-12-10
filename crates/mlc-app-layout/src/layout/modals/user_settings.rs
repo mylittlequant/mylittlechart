@@ -10,9 +10,10 @@ use uzor::types::Rect as WidgetRect;
 use uzor::input::Sense;
 use mlc_core::i18n::{current_language, Language, TextKey, UserSettingsKey};
 use mlc_core::drawing::primitives_v2::{ControlPointShape, ControlPointSize};
-use crate::ui::modal_settings::{
-    CredentialsState, CredentialsView, NickStatus, RedeemStatus, UserSettingsState, UserSettingsTab,
-};
+use crate::ui::modal_settings::{CredentialsState, CredentialsView, UserSettingsState, UserSettingsTab};
+// The Account tab's own: the nick editor and the gift-code redeem box.
+#[cfg(feature = "cloud")]
+use crate::ui::modal_settings::{NickStatus, RedeemStatus};
 use crate::ui::toolbar_theme::ToolbarTheme;
 use crate::ui::widgets::{ModalTheme, WidgetTheme, RadioOption, draw_radio_group, auto_btn_width, fit_text_to_width};
 use crate::ui::widgets::{
@@ -75,16 +76,18 @@ pub fn render_user_settings_modal(
     let visible_tabs = state.visible_tabs();
     // A tab the rail no longer shows must not keep painting its body: the
     // Admin tab's data belongs to whoever held the role a moment ago.
-    let active_tab = if state.active_tab == UserSettingsTab::Admin
-        && !visible_tabs.contains(&UserSettingsTab::Admin)
-    {
-        UserSettingsTab::General
-    } else {
-        state.active_tab
+    let active_tab = match state.active_tab {
+        #[cfg(feature = "cloud")]
+        UserSettingsTab::Admin if !visible_tabs.contains(&UserSettingsTab::Admin) => UserSettingsTab::General,
+        tab => tab,
     };
 
     // The Admin tab carries a six-column table; it gets the room.
-    let modal_w = if active_tab == UserSettingsTab::Admin { 640.0 } else { 540.0 };
+    let modal_w = match active_tab {
+        #[cfg(feature = "cloud")]
+        UserSettingsTab::Admin => 640.0,
+        _ => 540.0,
+    };
     let modal_h = 500.0;
     let padding = 20.0;
     // A fixed-height modal needs no height field: hand the shell the body
@@ -101,9 +104,13 @@ pub fn render_user_settings_modal(
                 UserSettingsTab::Persistence => Icon::Pin,
                 UserSettingsTab::Performance => Icon::Grid,
                 UserSettingsTab::Server => Icon::Layers,
+                #[cfg(feature = "cloud")]
                 UserSettingsTab::Account => Icon::User,
+                #[cfg(feature = "cloud")]
                 UserSettingsTab::Shares => Icon::Pin,
+                #[cfg(feature = "cloud")]
                 UserSettingsTab::Friends => Icon::User,
+                #[cfg(feature = "cloud")]
                 UserSettingsTab::Admin => Icon::Shield,
             };
             ModalTab::with_icon(tab.id(), tab.label(), icon)
@@ -285,6 +292,7 @@ pub fn render_user_settings_modal(
                 &mut result,
             );
         }
+        #[cfg(feature = "cloud")]
         UserSettingsTab::Friends => {
             let viewport_rect = WidgetRect::new(
                 content_x + padding,
@@ -305,6 +313,7 @@ pub fn render_user_settings_modal(
                 &mut result,
             );
         }
+        #[cfg(feature = "cloud")]
         UserSettingsTab::Shares => {
             let viewport_rect = WidgetRect::new(
                 content_x + padding,
@@ -323,6 +332,7 @@ pub fn render_user_settings_modal(
                 &mut result,
             );
         }
+        #[cfg(feature = "cloud")]
         UserSettingsTab::Admin => {
             let viewport_rect = WidgetRect::new(
                 content_x + padding,
@@ -343,6 +353,7 @@ pub fn render_user_settings_modal(
                 &mut result,
             );
         }
+        #[cfg(feature = "cloud")]
         UserSettingsTab::Account => {
             let viewport_rect = WidgetRect::new(
                 content_x + padding,
@@ -982,6 +993,7 @@ fn render_add_key_view(
 
 /// The Account tab's "Show me in search" toggle and its one-line reason.
 /// Returns the y after the row.
+#[cfg(feature = "cloud")]
 fn render_discoverable_row(
     ctx: &mut dyn RenderContext,
     x: f64,
@@ -1034,6 +1046,7 @@ fn render_discoverable_row(
     cy + 12.0
 }
 
+#[cfg(feature = "cloud")]
 fn render_shares_tab(
     ctx: &mut dyn RenderContext,
     viewport_rect: WidgetRect,
@@ -2131,6 +2144,7 @@ fn render_header_look_row(
 /// `mlc-app/src/input/panel_click.rs`'s click handlers needed no edit at
 /// all.
 #[allow(clippy::too_many_arguments)]
+#[cfg(feature = "cloud")]
 fn render_account_nick_row(
     ctx: &mut dyn RenderContext,
     x: f64,
@@ -2360,6 +2374,7 @@ fn render_account_nick_row(
 /// `cloud_session.rs` and `mlc-app-shell-vello`'s `main.rs::drive_forum2`
 /// each gate it on `forum2_active || account_tab_visible`.
 #[allow(clippy::too_many_arguments)]
+#[cfg(feature = "cloud")]
 fn render_account_tab(
     ctx: &mut dyn RenderContext,
     viewport_rect: WidgetRect,

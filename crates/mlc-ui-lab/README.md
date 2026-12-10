@@ -169,10 +169,18 @@ http://localhost:17498/?page=community&state=messages-chat
 `state` defaults to `forum-index` for an unrecognised or missing value.
 `&theme=<preset>` switches the `ThemeManager` preset (`ThemeManager::
 presets()` — `dark`/`light`/`high_contrast`/`high_contrast_mono`/`mascot`).
-This crate's own `cloud` feature requirement lives on the `mlc-app-layout`
-dependency in `Cargo.toml` (unconditional, not a lab-local feature — see
-that line's own comment) since `layout::modals::community` only exists
-behind `mlc-app-layout`'s `cloud` feature.
+
+The page is the server's own code and is built only with the server: it
+exists behind this crate's `cloud` feature (off by default), which brings
+`mlc-app-layout`'s same-named feature where `layout::modals::community`
+lives.
+
+```sh
+wasm-pack build crates/mlc-ui-lab --dev --target web --out-dir pkg -- --features cloud
+```
+
+A lab built without it ignores `?page=community` and starts the settings lab
+instead.
 
 One finding for whoever compares a screenshot against the concept mockups:
 `DmConversationUi::last_message_preview`/`last_message_mine` are real public

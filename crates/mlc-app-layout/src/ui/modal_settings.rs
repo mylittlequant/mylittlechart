@@ -5,7 +5,11 @@
 //!
 //! Core re-exports these via `pub use mlc_core::ui::modal_settings::*`.
 
+// The server's: the admin tab, the friend list. Nothing of them exists in
+// a build without the server.
+#[cfg(feature = "cloud")]
 use crate::ui::admin_tab::{AdminRequest, AdminState};
+#[cfg(feature = "cloud")]
 use crate::ui::friends::{FriendInviteRow, FriendNote};
 use crate::ui::color_picker_state::ColorPickerState;
 use crate::ui::scroll_state::ScrollState;
@@ -3540,16 +3544,22 @@ pub enum UserSettingsTab {
     /// into the Vault tab. Never in [`Self::all`] — it exists only for a
     /// signed-in caller, so [`Self::visible`] prepends it instead of
     /// filtering it out, the mirror image of `Server`'s own gate below.
+    /// The server's tabs — account, shares, friends, admin — exist only in
+    /// a build that has the server.
+    #[cfg(feature = "cloud")]
     Account,
     /// The caller's own share links: pin, revoke, and the rights the
     /// server already stores on each token.
+    #[cfg(feature = "cloud")]
     Shares,
     /// Privacy and friends. Signed-in only. Search visibility, the friend
     /// list, and an invite link. Not part of share settings.
+    #[cfg(feature = "cloud")]
     Friends,
     /// Gift codes, grants and account lookup for an account holding the
     /// `admin` role (`crate::ui::admin_tab`). Never in [`Self::all`]:
     /// [`Self::visible`] appends it only when asked for the admin view.
+    #[cfg(feature = "cloud")]
     Admin,
 }
 
@@ -3562,9 +3572,13 @@ impl UserSettingsTab {
             Self::Persistence => "persistence",
             Self::Performance => "performance",
             Self::Server => "server",
+            #[cfg(feature = "cloud")]
             Self::Account => "account",
+            #[cfg(feature = "cloud")]
             Self::Shares => "shares",
+            #[cfg(feature = "cloud")]
             Self::Friends => "friends",
+            #[cfg(feature = "cloud")]
             Self::Admin => "admin",
         }
     }
@@ -3579,9 +3593,13 @@ impl UserSettingsTab {
             Self::Persistence => UserSettingsKey::TabPersistence.get(lang),
             Self::Performance => UserSettingsKey::TabPerformance.get(lang),
             Self::Server => UserSettingsKey::TabServer.get(lang),
+            #[cfg(feature = "cloud")]
             Self::Account => UserSettingsKey::TabAccount.get(lang),
+            #[cfg(feature = "cloud")]
             Self::Shares => "Shares",
+            #[cfg(feature = "cloud")]
             Self::Friends => "Friends",
+            #[cfg(feature = "cloud")]
             Self::Admin => mlc_core::i18n::AdminKey::TabAdmin.get(lang),
         }
     }
@@ -3612,16 +3630,22 @@ impl UserSettingsTab {
     /// only for an account holding the `admin` role on a shell that can serve
     /// the tab. Everyone else's rail is unchanged.
     pub fn visible(signed_in: bool, admin: bool) -> Vec<Self> {
+        // Without the server there is nobody to sign in and no role to
+        // hold: both flags mean nothing there.
+        let _ = (signed_in, admin);
         let mut tabs = Vec::with_capacity(Self::all().len() + 4);
+        #[cfg(feature = "cloud")]
         if signed_in {
             tabs.push(Self::Account);
             tabs.push(Self::Friends);
             tabs.push(Self::Shares);
         }
         tabs.extend_from_slice(Self::all());
-        if !signed_in && cfg!(feature = "cloud") {
+        #[cfg(feature = "cloud")]
+        if !signed_in {
             tabs.retain(|t| *t != Self::Server);
         }
+        #[cfg(feature = "cloud")]
         if signed_in && admin {
             tabs.push(Self::Admin);
         }
@@ -3636,9 +3660,13 @@ impl UserSettingsTab {
             "persistence" => Some(Self::Persistence),
             "performance" => Some(Self::Performance),
             "server" => Some(Self::Server),
+            #[cfg(feature = "cloud")]
             "account" => Some(Self::Account),
+            #[cfg(feature = "cloud")]
             "shares" => Some(Self::Shares),
+            #[cfg(feature = "cloud")]
             "friends" => Some(Self::Friends),
+            #[cfg(feature = "cloud")]
             "admin" => Some(Self::Admin),
             _ => None,
         }
@@ -3958,10 +3986,12 @@ pub struct UserSettingsState {
     pub friend_subscribers: Vec<String>,
     pub friend_blocked: Vec<String>,
     /// My outstanding personal invite links.
+    #[cfg(feature = "cloud")]
     pub friend_invites: Vec<FriendInviteRow>,
     /// Nick-search hits in the Friends tab. Nicks only.
     pub friend_hits: Vec<String>,
     /// The Friends tab's status line.
+    #[cfg(feature = "cloud")]
     pub friend_note: Option<FriendNote>,
     /// What the shell should do next, one at a time: `load` | `discoverable` |
     /// `invite` (create a link) | `{action}:{nick}` (an action of
@@ -3974,6 +4004,7 @@ pub struct UserSettingsState {
     pub share_revoke_confirm: Option<String>,
     /// The Admin tab (`crate::ui::admin_tab`). Only ever reached through
     /// [`Self::admin_tab_visible`].
+    #[cfg(feature = "cloud")]
     pub admin: AdminState,
 
     // ── WELCOME WIZARD ──────────────────────────────────────────────────
@@ -4292,12 +4323,15 @@ impl Default for UserSettingsState {
             friend_subscriptions: Vec::new(),
             friend_subscribers: Vec::new(),
             friend_blocked: Vec::new(),
+            #[cfg(feature = "cloud")]
             friend_invites: Vec::new(),
             friend_hits: Vec::new(),
+            #[cfg(feature = "cloud")]
             friend_note: None,
             friend_cmd: None,
             share_status: String::new(),
             share_revoke_confirm: None,
+            #[cfg(feature = "cloud")]
             admin: AdminState::default(),
             show_welcome_wizard: false,
             needs_vault_unlock: false,
@@ -4413,11 +4447,13 @@ impl UserSettingsState {
         self.redeem_status = RedeemStatus::Idle;
         // Freshly minted gift codes are shown once: closing drops them (and
         // the rest of the Admin tab's per-visit data).
+        #[cfg(feature = "cloud")]
         self.admin.on_close();
     }
 
     /// Whether the signed-in account holds the `admin` role, as the
     /// `GET /api/forum/me` fetch reported it ([`Self::account_roles`]).
+    #[cfg(feature = "cloud")]
     pub fn is_admin(&self) -> bool {
         self.account_signed_in && self.account_roles.iter().any(|r| r == "admin")
     }
@@ -4425,13 +4461,19 @@ impl UserSettingsState {
     /// Whether the Admin tab is in the rail: an admin, on a shell that can
     /// serve its requests. Never true for anyone else — the server refuses
     /// them anyway, this only keeps the tab out of their sight.
+    #[cfg(feature = "cloud")]
     pub fn admin_tab_visible(&self) -> bool {
         self.is_admin() && self.admin.served
     }
 
     /// The tab strip for this account.
     pub fn visible_tabs(&self) -> Vec<UserSettingsTab> {
-        UserSettingsTab::visible(self.account_signed_in, self.admin_tab_visible())
+        // No server, no admin view to ask about.
+        #[cfg(feature = "cloud")]
+        let admin = self.admin_tab_visible();
+        #[cfg(not(feature = "cloud"))]
+        let admin = false;
+        UserSettingsTab::visible(self.account_signed_in, admin)
     }
 
     /// Whether the local profile is the person's own to personalise — its
@@ -4446,6 +4488,7 @@ impl UserSettingsState {
     /// this every frame (through `ChartApp::take_admin_request`); the first
     /// batches load is queued here so a modal reopened on the Admin tab fills
     /// itself without a click.
+    #[cfg(feature = "cloud")]
     pub fn take_admin_request(&mut self) -> Option<AdminRequest> {
         let on_screen = self.is_open && self.active_tab == UserSettingsTab::Admin && self.admin_tab_visible();
         self.admin.auto_load(on_screen);
@@ -4454,6 +4497,7 @@ impl UserSettingsState {
 
     /// The account lost the admin view (signed out, or the role went away):
     /// drop the tab's data and step off it.
+    #[cfg(feature = "cloud")]
     pub fn drop_admin_view(&mut self) {
         self.admin.reset();
         if self.active_tab == UserSettingsTab::Admin {
@@ -4474,6 +4518,7 @@ impl UserSettingsState {
     pub fn set_tab(&mut self, tab: UserSettingsTab) {
         // The Admin tab cannot be entered by anyone it is hidden from — a
         // stale click id or a saved tab id lands nowhere.
+        #[cfg(feature = "cloud")]
         if tab == UserSettingsTab::Admin && !self.admin_tab_visible() {
             return;
         }
@@ -7550,7 +7595,8 @@ mod messenger_available_tests {
     }
 }
 
-#[cfg(test)]
+/// The Admin tab is the server's: none of this exists without it.
+#[cfg(all(test, feature = "cloud"))]
 mod admin_tab_visibility_tests {
     //! The Admin tab is in the rail only for an admin, on a shell that can
     //! serve it — and never reachable by anyone else.

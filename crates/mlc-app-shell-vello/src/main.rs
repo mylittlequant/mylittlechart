@@ -5132,14 +5132,13 @@ impl ApplicationHandler<UserEvent> for App<'_> {
         // ── Drain a submitted gift/trial code (Settings → Account, NOT the
         // login overlay) ──────────────────────────────────────────────────
         // Owner ruling 2026-09-23: moved off `CloudLoginState` onto
-        // `UserSettingsState`, same "compiles in every build" reasoning the
-        // account-nickname block below already documents for its own field
-        // — deliberately NOT `#[cfg(feature = "cloud")]` and NOT gated on
-        // `cloud_login_state.is_open` (the Account tab is a different modal
-        // entirely). The tab records that a code was submitted and stops
-        // there; the text itself lives in the shared text-field store, and
-        // the round trip belongs to the updater, which already holds the
-        // token and the client.
+        // `UserSettingsState` — not gated on `cloud_login_state.is_open`
+        // (the Account tab is a different modal entirely). The tab records
+        // that a code was submitted and stops there; the text itself lives in
+        // the shared text-field store, and the round trip belongs to the
+        // updater, which already holds the token and the client. The tab and
+        // the round trip are the server's: neither exists without it.
+        #[cfg(feature = "cloud")]
         {
             let submitted = self
                 .windows
@@ -5176,14 +5175,14 @@ impl ApplicationHandler<UserEvent> for App<'_> {
         }
 
         // ── Drain a submitted account-nickname edit ──────────────────────
-        // Unlike the two blocks above, NOT `#[cfg(feature = "cloud")]` —
-        // this row lives in the User Settings modal
-        // (`UserSettingsState::nick_edit_mode`), which compiles in every
-        // build, not the login overlay. Local validation already ran in
-        // `ChartApp` before `nick_save_requested` was armed
-        // (`account_nick_confirm`/`text_action_account_nick`), so an empty
-        // submission here would mean the field was blanked after that —
-        // treated the same way the redeem block treats an empty code.
+        // Same road as the redeem block above, and the server's with it: the
+        // row lives in the Account tab (`UserSettingsState::nick_edit_mode`).
+        // Local validation already ran in `ChartApp` before
+        // `nick_save_requested` was armed (`account_nick_confirm`/
+        // `text_action_account_nick`), so an empty submission here would
+        // mean the field was blanked after that — treated the same way the
+        // redeem block treats an empty code.
+        #[cfg(feature = "cloud")]
         {
             let submitted = self
                 .windows
@@ -6965,7 +6964,9 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                 }
                 // `Account` is likewise never in the rail while signed out
                 // (`UserSettingsTab::visible`) — same defensive snap, mirror
-                // image of `Server`'s own gate above.
+                // image of `Server`'s own gate above. The tab is the
+                // server's, so neither exists without it.
+                #[cfg(feature = "cloud")]
                 if !account_signed_in
                     && pw.chart.panel_app.user_settings_state.active_tab
                         == mlc_app_layout::ui::modal_settings::UserSettingsTab::Account

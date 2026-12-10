@@ -48,11 +48,17 @@ pub mod panel_color_tag;
 pub mod search_overlay;
 pub mod chart_settings;
 pub mod preset_name_input;
+#[cfg(feature = "cloud")]
 pub mod share_open;
+#[cfg(feature = "cloud")]
 pub use share_open::{render_share_open_overlay, ShareOpenResult};
+#[cfg(feature = "cloud")]
 pub mod share_settings;
+#[cfg(feature = "cloud")]
 pub use share_settings::{render_share_settings_overlay, ShareSettingsResult};
+#[cfg(feature = "cloud")]
 pub mod checkout;
+#[cfg(feature = "cloud")]
 pub use checkout::{render_checkout_modal, CheckoutResult};
 pub mod chart_browser;
 pub mod tags_tabs_modal;
@@ -74,7 +80,9 @@ pub mod compare_color_picker;
 pub use compare_color_picker::render_compare_color_picker_popup;
 pub use chart_browser::{render_chart_browser, ChartBrowserResult};
 pub mod user_settings;
+#[cfg(feature = "cloud")]
 mod user_settings_admin;
+#[cfg(feature = "cloud")]
 mod user_settings_friends;
 pub use user_settings::render_user_settings_modal;
 pub mod welcome_wizard;

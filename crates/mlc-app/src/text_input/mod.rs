@@ -143,6 +143,7 @@ pub const RECOVERY_KEY_DISPLAY: &str = "recovery_key_display";
 /// display name, even though both edit the same row for a single-profile
 /// identity. Not `cfg(feature = "cloud")`-gated, unlike `REDEEM_CODE`: the
 /// row that owns this field compiles in every build.
+#[cfg(feature = "cloud")]
 pub const ACCOUNT_NICK: &str = "account_nick";
 
 /// Telegram bot token input (alert settings notifications tab).
@@ -158,6 +159,7 @@ pub const ALERT_TG_TOKEN: &str = "alert_tg_token";
 /// this crate, so the id is defined THERE (`REDEEM_CODE_FIELD`) and re-exported
 /// here: one spelling for the store field and for the box that draws it. Enter submits, which is
 /// what a ten-character code typed from a message wants.
+#[cfg(feature = "cloud")]
 pub const REDEEM_CODE: &str = mlc_app_layout::ui::modal_settings::REDEEM_CODE_FIELD;
 
 /// Forum compose view's title field (cloud builds, paid-only tab). The
@@ -278,43 +280,58 @@ pub const KEY_LABEL_INPUT: &str = "key_label_input";
 /// arc, 2026-09-06). Accepts a bare token, a full share URL, or a
 /// `mylittlechart://share/<token>` deep link — `ChartApp::request_open_share`
 /// does the stripping.
+#[cfg(feature = "cloud")]
 pub const SHARE_OPEN_INPUT: &str = "share_open_input";
 
 /// Nick field in the share-settings overlay.
+#[cfg(feature = "cloud")]
 pub const SHARE_SETTINGS_NICK: &str = "share_settings_nick";
 
 /// Account-key box on the checkout modal's key-entry page (signed out: get
 /// back into an anonymous account bought earlier). The key is a credential:
 /// the box is cleared the moment the page is left.
+#[cfg(feature = "cloud")]
 pub const CHECKOUT_KEY_INPUT: &str = "checkout_key_input";
 
 /// Nick search in the Friends tab. Adds the picked account as a friend.
+#[cfg(feature = "cloud")]
 pub const FRIENDS_NICK: &str = "friends_nick";
 
 /// Redeem box of the Friends tab: a pasted personal invite link or code.
+#[cfg(feature = "cloud")]
 pub const FRIENDS_INVITE_CODE: &str = "friends_invite_code";
 
 /// The Admin tab's seven inputs (Settings -> Admin; the ids and bounds are
 /// defined next to the tab's state, `mlc_app_layout::ui::admin_tab::
 /// AdminField`, so the renderer and this store cannot disagree). Mint form:
+#[cfg(feature = "cloud")]
 pub const ADMIN_MINT_DAYS: &str = mlc_app_layout::ui::admin_tab::FIELD_MINT_DAYS;
 /// Admin tab, mint form: codes per batch.
+#[cfg(feature = "cloud")]
 pub const ADMIN_MINT_COUNT: &str = mlc_app_layout::ui::admin_tab::FIELD_MINT_COUNT;
 /// Admin tab, mint form: optional batch note.
+#[cfg(feature = "cloud")]
 pub const ADMIN_MINT_NOTE: &str = mlc_app_layout::ui::admin_tab::FIELD_MINT_NOTE;
 /// Admin tab, Grants section: exact nick.
+#[cfg(feature = "cloud")]
 pub const ADMIN_GRANT_NICK: &str = mlc_app_layout::ui::admin_tab::FIELD_GRANT_NICK;
 /// Admin tab, Grants section: paid days to add.
+#[cfg(feature = "cloud")]
 pub const ADMIN_GRANT_DAYS: &str = mlc_app_layout::ui::admin_tab::FIELD_GRANT_DAYS;
 /// Admin tab, Grants section: required lifetime-grant reason.
+#[cfg(feature = "cloud")]
 pub const ADMIN_GRANT_NOTE: &str = mlc_app_layout::ui::admin_tab::FIELD_GRANT_NOTE;
 /// Admin tab, User section: exact nick to look up.
+#[cfg(feature = "cloud")]
 pub const ADMIN_USER_NICK: &str = mlc_app_layout::ui::admin_tab::FIELD_USER_NICK;
 /// Admin tab, Invites section: nick of the account the invite makes.
+#[cfg(feature = "cloud")]
 pub const ADMIN_INVITE_NICK: &str = mlc_app_layout::ui::admin_tab::FIELD_INVITE_NICK;
 /// Admin tab, Invites section: paid days the invite grants.
+#[cfg(feature = "cloud")]
 pub const ADMIN_INVITE_DAYS: &str = mlc_app_layout::ui::admin_tab::FIELD_INVITE_DAYS;
 /// Admin tab, Invites section: optional note.
+#[cfg(feature = "cloud")]
 pub const ADMIN_INVITE_NOTE: &str = mlc_app_layout::ui::admin_tab::FIELD_INVITE_NOTE;
 
 /// Inline fast-search text field hosted in the `symbol_selector` toolbar
@@ -336,7 +353,9 @@ pub const SYMBOL_QUICK_SEARCH: &str = "symbol_quick_search";
 /// [`DOM_DEPTH_PCT_PREFIX`], which is a prefix a per-panel id is appended
 /// to, not a field id on its own.
 pub fn known_field_ids() -> &'static [&'static str] {
-    &[
+    // An array literal cannot switch its elements on a feature, so the list
+    // is two slices: the fields every build has, and the server's own.
+    const BASE: &[&str] = &[
         HEX_COLOR,
         AGENT_PTY,
         AGENT_CHAT,
@@ -364,9 +383,7 @@ pub fn known_field_ids() -> &'static [&'static str] {
         NEW_PASSPHRASE,
         CONFIRM_PASSPHRASE,
         RECOVERY_KEY,
-        ACCOUNT_NICK,
         ALERT_TG_TOKEN,
-        REDEEM_CODE,
         FORUM_TITLE,
         FORUM_BODY,
         FORUM_REPLY,
@@ -390,20 +407,22 @@ pub fn known_field_ids() -> &'static [&'static str] {
         PARAM_FAVORITE_INPUT,
         SYMBOL_QUICK_SEARCH,
         KEY_LABEL_INPUT,
-        SHARE_OPEN_INPUT,
-        SHARE_SETTINGS_NICK,
-        CHECKOUT_KEY_INPUT,
-        FRIENDS_NICK,
-        FRIENDS_INVITE_CODE,
-        ADMIN_MINT_DAYS,
-        ADMIN_MINT_COUNT,
-        ADMIN_MINT_NOTE,
-        ADMIN_GRANT_NICK,
-        ADMIN_GRANT_DAYS,
-        ADMIN_GRANT_NOTE,
-        ADMIN_USER_NICK,
-        ADMIN_INVITE_NICK,
-        ADMIN_INVITE_DAYS,
+    ];
+    // The server's own fields exist in a build that has the server.
+    #[cfg(feature = "cloud")]
+    const SERVER: &[&str] = &[
+        SHARE_OPEN_INPUT, SHARE_SETTINGS_NICK, CHECKOUT_KEY_INPUT, FRIENDS_NICK, FRIENDS_INVITE_CODE,
+        ACCOUNT_NICK, REDEEM_CODE, ADMIN_MINT_DAYS, ADMIN_MINT_COUNT, ADMIN_MINT_NOTE, ADMIN_GRANT_NICK,
+        ADMIN_GRANT_DAYS, ADMIN_GRANT_NOTE, ADMIN_USER_NICK, ADMIN_INVITE_NICK, ADMIN_INVITE_DAYS,
         ADMIN_INVITE_NOTE,
-    ]
+    ];
+    #[cfg(not(feature = "cloud"))]
+    const SERVER: &[&str] = &[];
+    static IDS: std::sync::LazyLock<Vec<&'static str>> = std::sync::LazyLock::new(|| {
+        let mut ids = Vec::with_capacity(BASE.len() + SERVER.len());
+        ids.extend_from_slice(BASE);
+        ids.extend_from_slice(SERVER);
+        ids
+    });
+    IDS.as_slice()
 }

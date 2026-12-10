@@ -363,6 +363,7 @@ impl ChartApp {
     /// writing until it picks one). Refuses for a signed-out identity —
     /// none of the three callers can reach this while signed out, but the
     /// guard stays independent rather than assumed from the caller.
+    #[cfg(feature = "cloud")]
     pub(super) fn open_account_nick_editor(&mut self) {
         if !self.panel_app.user_settings_state.account_signed_in {
             log::warn!("[ChartApp] open_account_nick_editor refused: account_signed_in=false");
@@ -4111,7 +4112,9 @@ impl ChartApp {
                 // fallback below: `share_chart`'s account-signed-in gate is
                 // enforced up top (this dropdown only opens once that gate
                 // already passed), and `open_share` is public regardless of
-                // sign-in.
+                // sign-in. The dialogs are the server's all the same: a
+                // share link lives there.
+                #[cfg(feature = "cloud")]
                 if item_id == mlc_core::toolbar::SHARE_SETTINGS_ACTION_ID
                     && (dropdown_id == "share_chart" || dropdown_id == "screenshot")
                 {
@@ -4131,7 +4134,9 @@ impl ChartApp {
                 if dropdown_id == "share_chart" {
                     if item_id == "share_chart" {
                         self.process_chart_out_event(mlc_core::events::ChartOutEvent::ShareLiveChart);
-                    } else if item_id == mlc_core::toolbar::OPEN_SHARE_ACTION_ID {
+                    }
+                    #[cfg(feature = "cloud")]
+                    if item_id == mlc_core::toolbar::OPEN_SHARE_ACTION_ID {
                         self.panel_app.share_open_state.open();
                         let field_id = WidgetId::from(crate::text_input::SHARE_OPEN_INPUT);
                         let mut coord = self.input_coordinator.borrow_mut();
@@ -5424,6 +5429,7 @@ impl ChartApp {
         // 2026-09-06) — public even signed-out, so no account gate here
         // (that gate lives on the `share_chart` button's OWN single-click
         // action above).
+        #[cfg(feature = "cloud")]
         if let Some(rest) = widget_id.strip_prefix("share_settings:") {
             match rest {
                 "close" | "cancel" => {
@@ -5521,11 +5527,13 @@ impl ChartApp {
         }
 
         // === Checkout modal (plans / pay / anonymous key) and its entry points ===
+        #[cfg(feature = "cloud")]
         if let Some(rest) = widget_id.strip_prefix("checkout:") {
             self.on_checkout_click(rest, x, y);
             return;
         }
 
+        #[cfg(feature = "cloud")]
         if let Some(rest) = widget_id.strip_prefix("share_open:") {
             match rest {
                 "submit" => {
@@ -7006,15 +7014,18 @@ impl ChartApp {
                 }
                 // Friends tab. The row buttons become one `friend_cmd` string
                 // (`ui::friends::cmd_for_hit`); the shell drains it.
+                #[cfg(feature = "cloud")]
                 "friend_invite" => {
                     self.panel_app.user_settings_state.friend_cmd = Some("invite".to_string());
                 }
+                #[cfg(feature = "cloud")]
                 "friend_accept" => {
                     if !self.friends_invite_code().is_empty() {
                         self.panel_app.user_settings_state.friend_cmd = Some("accept".to_string());
                         self.panel_app.user_settings_state.friend_note = None;
                     }
                 }
+                #[cfg(feature = "cloud")]
                 "friend_nick" | "friend_code" => {
                     let store_id = if action == "friend_code" {
                         crate::text_input::FRIENDS_INVITE_CODE
@@ -7030,6 +7041,7 @@ impl ChartApp {
                     }
                     self.input_coordinator.borrow_mut().text_fields_mut().on_drag_start(x, y);
                 }
+                #[cfg(feature = "cloud")]
                 rest if rest.starts_with("friend_icopy:") => {
                     let token = rest["friend_icopy:".len()..].trim();
                     if !token.is_empty() {
@@ -7038,6 +7050,7 @@ impl ChartApp {
                             Some(mlc_app_layout::ui::friends::FriendNote::Copied);
                     }
                 }
+                #[cfg(feature = "cloud")]
                 rest if mlc_app_layout::ui::friends::cmd_for_hit(rest).is_some() => {
                     self.panel_app.user_settings_state.friend_cmd = mlc_app_layout::ui::friends::cmd_for_hit(rest);
                     self.panel_app.user_settings_state.friend_note = None;
@@ -7047,6 +7060,7 @@ impl ChartApp {
                 }
                 // Admin tab (gift codes, grants, account lookup) — the ids and
                 // their parsing live with the tab's state.
+                #[cfg(feature = "cloud")]
                 rest if rest.starts_with("admin:") => {
                     if let Some(admin_action) = mlc_app_layout::ui::admin_tab::AdminAction::parse(rest) {
                         self.admin_click(admin_action);
@@ -7118,9 +7132,11 @@ impl ChartApp {
                         if tab == UserSettingsTab::Vault {
                             self.sync_credentials_from_core();
                         }
+                        #[cfg(feature = "cloud")]
                         if tab == UserSettingsTab::Shares {
                             self.pending_share_admin = Some(crate::ShareAdminCmd::Refresh);
                         }
+                        #[cfg(feature = "cloud")]
                         if tab == UserSettingsTab::Friends {
                             self.panel_app.user_settings_state.friend_cmd = Some("load".to_string());
                         }
@@ -7997,6 +8013,7 @@ impl ChartApp {
                 // nick_edit_mode`'s own doc for why the two never share a
                 // wire, even though both drive the same row's "Nickname"
                 // control for a single-profile identity.
+                #[cfg(feature = "cloud")]
                 "account_nick_edit" => {
                     // An anonymous identity has a fixed name and the
                     // Account tab does not exist for it at all
@@ -8006,12 +8023,14 @@ impl ChartApp {
                     // nickname.
                     self.open_account_nick_editor();
                 }
+                #[cfg(feature = "cloud")]
                 "account_nick_input" => {
                     // Claimed on mousedown by the store — same "nothing to
                     // do here" idiom as `redeem_input` (`cloud_login.rs`'s
                     // own doc): TextFieldStore already placed the caret.
                     self.panel_app.user_settings_state.nick_edit_focused = true;
                 }
+                #[cfg(feature = "cloud")]
                 "account_nick_confirm" => {
                     let wid = uzor::WidgetId::from(crate::text_input::ACCOUNT_NICK);
                     let nick = self.input_coordinator.borrow().text_fields().text(&wid).trim().to_string();
@@ -8029,6 +8048,7 @@ impl ChartApp {
                         }
                     }
                 }
+                #[cfg(feature = "cloud")]
                 "account_nick_cancel" => {
                     let uss = &mut self.panel_app.user_settings_state;
                     uss.nick_edit_mode = false;
@@ -8041,17 +8061,16 @@ impl ChartApp {
                 }
                 // ── Account tab: Sign out / "Messages need an unlocked
                 // vault" → Vault (owner ruling 2026-09-09) ─────────────────
+                #[cfg(feature = "cloud")]
                 "account_sign_out" => {
                     // Same one-shot the cloud account overlay's own Sign out
                     // arms (`cloud_login:sign_out`) — the shell driver is the
                     // only thing that actually calls the sign-out endpoint,
                     // from wherever this flag is set.
-                    #[cfg(feature = "cloud")]
-                    {
-                        self.panel_app.cloud_login_state.sign_out_requested = true;
-                    }
+                    self.panel_app.cloud_login_state.sign_out_requested = true;
                     log::debug!("[ChartApp] account_sign_out");
                 }
+                #[cfg(feature = "cloud")]
                 "account_open_vault" => {
                     self.open_vault_tab();
                     log::debug!("[ChartApp] account_open_vault: switched to Vault tab");
@@ -8062,10 +8081,12 @@ impl ChartApp {
                 // `"cloud_login:redeem_input"` arms. Same one-shot mailbox
                 // (`UserSettingsState::redeem_requested`), same field id
                 // (`text_input::REDEEM_CODE`).
+                #[cfg(feature = "cloud")]
                 "account_redeem_input" => {
                     // Claimed on mousedown by the store — same "nothing to
                     // do here" idiom as `account_nick_input` above.
                 }
+                #[cfg(feature = "cloud")]
                 "account_redeem" => {
                     // The button is drawn dead (no hit id registered) while
                     // the field is empty or a submission is already in

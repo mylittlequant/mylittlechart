@@ -18,20 +18,26 @@ crate-type = ["cdylib", "rlib"]
 # pattern as mlc-app-shell-web.
 #
 # Build:  wasm-pack build crates/mlc-ui-lab --dev --target web --out-dir pkg
+#         (+ `-- --features cloud` for the Community page, see [features])
 # Serve:  see README.md (port 17498)
+
+[features]
+default = []
+# The Community page (`?page=community`) hosts the server's own modal
+# (`layout::modals::community`, behind `mlc-app-layout`'s `cloud`) and is
+# asked for with the server. Off by default, and it stays a lab-local switch:
+# a dependency carrying `cloud` unconditionally switches the server's code on
+# for every crate of a workspace-wide build (cargo unifies features there),
+# and the serverless build of the app beside it no longer compiles.
+cloud = ["mlc-app-layout/cloud", "dep:mlc-messenger-model"]
 
 [dependencies]
 mlc-core        = { version = "0.5.667", path = "../mlc-core",        package = "mylittlechart-core" }
-# `cloud` unconditional (not a lab-local feature): `crate::community` hosts
-# the REAL Community modal (`layout::modals::community`, `cloud`-gated in
-# mlc-app-layout itself) — see that module's own doc. Cheap to always carry:
-# mlc-app-layout's own `cloud` feature turns on only `mlc-core/cloud`, none
-# of the heavier optional deps (`mlc-cloud`/`mlc-vault`) that gate
-# mlc-app-shell-web's own same-named feature.
-mlc-app-layout  = { version = "0.5.667", path = "../mlc-app-layout",  package = "mylittlechart-app-layout", features = ["cloud"] }
+mlc-app-layout  = { version = "0.5.667", path = "../mlc-app-layout", package = "mylittlechart-app-layout" }
 # The messenger UI's own data contract (`community.rs`'s fixture
-# `MessengerProvider` impl, messenger concept v1 screen 1 parity).
-mlc-messenger-model = { version = "0.5.656", path = "../mlc-messenger-model", package = "mylittlechart-messenger-model" }
+# `MessengerProvider` impl, messenger concept v1 screen 1 parity) — the
+# Community page's, so it comes with `cloud`.
+mlc-messenger-model = { version = "0.5.656", path = "../mlc-messenger-model", package = "mylittlechart-messenger-model", optional = true }
 
 # uzor web bindings — wasm32-only at runtime, unconditional in Cargo.toml so
 # cargo can resolve the graph on native (the cfg-gate in src/lib.rs keeps the

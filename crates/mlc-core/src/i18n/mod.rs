@@ -86,11 +86,10 @@ pub use keys::{
     CandlePatternKey,
     CandlePatternShortKey,
     ShareViewerKey,
-    ForumKey,
-    AdminKey,
-    CheckoutKey,
-    FriendsKey,
 };
+// The server's own: they exist in a build that has the server.
+#[cfg(feature = "cloud")]
+pub use keys::{AdminKey, CheckoutKey, ForumKey, FriendsKey};
 
 /// Set the active language. Updates uzor global lang-index.
 #[inline]

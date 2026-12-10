@@ -654,7 +654,7 @@ impl ChartApp {
             || self.panel_app.preset_name_input.is_open
             || self.panel_app.share_open_state.is_open
             || self.panel_app.share_settings_state.is_open
-            || self.panel_app.checkout_state.is_open
+            || self.checkout_modal_open()
             || self.panel_app.chart_browser.is_open
             || self.panel_app.overlay_settings_state.is_open
             || self.panel_app.tags_tabs_state.is_open
@@ -662,6 +662,18 @@ impl ChartApp {
             || self.rc_modal.is_open
             || self.dom_modal.is_open
             || self.community_modal_open()
+    }
+
+    /// Whether the checkout modal is open. `false` on a build without the
+    /// server, where the checkout does not exist at all.
+    #[cfg(feature = "cloud")]
+    pub(crate) fn checkout_modal_open(&self) -> bool {
+        self.panel_app.checkout_state.is_open
+    }
+
+    #[cfg(not(feature = "cloud"))]
+    pub(crate) fn checkout_modal_open(&self) -> bool {
+        false
     }
 
     /// Whether the Community modal (Forum + Messages, cloud builds only) is
@@ -2430,6 +2442,7 @@ impl ChartApp {
                             true
                         } else { false }
                     }
+                    #[cfg(feature = "cloud")]
                     "share_settings" => {
                         let header = self.frame_result.as_ref()
                             .and_then(|r| r.share_settings.as_ref())
@@ -2690,9 +2703,13 @@ impl ChartApp {
                         UserSettingsTab::Persistence => &mut self.panel_app.user_settings_state.persistence_tab_scroll,
                         UserSettingsTab::Server => &mut self.panel_app.user_settings_state.server_tab_scroll,
                         UserSettingsTab::Performance => &mut self.panel_app.user_settings_state.performance_tab_scroll,
+                        #[cfg(feature = "cloud")]
                         UserSettingsTab::Account => &mut self.panel_app.user_settings_state.account_tab_scroll,
+                        #[cfg(feature = "cloud")]
                         UserSettingsTab::Shares => &mut self.panel_app.user_settings_state.shares_tab_scroll,
+                        #[cfg(feature = "cloud")]
                         UserSettingsTab::Friends => &mut self.panel_app.user_settings_state.account_tab_scroll,
+                        #[cfg(feature = "cloud")]
                         UserSettingsTab::Admin => &mut self.panel_app.user_settings_state.admin.scroll,
                     };
                     scroll.start_drag(y);
@@ -3458,9 +3475,13 @@ impl ChartApp {
                         UserSettingsTab::Persistence => &mut self.panel_app.user_settings_state.persistence_tab_scroll,
                         UserSettingsTab::Server => &mut self.panel_app.user_settings_state.server_tab_scroll,
                         UserSettingsTab::Performance => &mut self.panel_app.user_settings_state.performance_tab_scroll,
+                        #[cfg(feature = "cloud")]
                         UserSettingsTab::Account => &mut self.panel_app.user_settings_state.account_tab_scroll,
+                        #[cfg(feature = "cloud")]
                         UserSettingsTab::Shares => &mut self.panel_app.user_settings_state.shares_tab_scroll,
+                        #[cfg(feature = "cloud")]
                         UserSettingsTab::Friends => &mut self.panel_app.user_settings_state.account_tab_scroll,
+                        #[cfg(feature = "cloud")]
                         UserSettingsTab::Admin => &mut self.panel_app.user_settings_state.admin.scroll,
                     };
 
@@ -4949,9 +4970,13 @@ impl ChartApp {
                         UserSettingsTab::Persistence => &mut self.panel_app.user_settings_state.persistence_tab_scroll,
                         UserSettingsTab::Server => &mut self.panel_app.user_settings_state.server_tab_scroll,
                         UserSettingsTab::Performance => &mut self.panel_app.user_settings_state.performance_tab_scroll,
+                        #[cfg(feature = "cloud")]
                         UserSettingsTab::Account => &mut self.panel_app.user_settings_state.account_tab_scroll,
+                        #[cfg(feature = "cloud")]
                         UserSettingsTab::Shares => &mut self.panel_app.user_settings_state.shares_tab_scroll,
+                        #[cfg(feature = "cloud")]
                         UserSettingsTab::Friends => &mut self.panel_app.user_settings_state.account_tab_scroll,
+                        #[cfg(feature = "cloud")]
                         UserSettingsTab::Admin => &mut self.panel_app.user_settings_state.admin.scroll,
                     };
 
@@ -7606,9 +7631,13 @@ impl ChartApp {
                                     UserSettingsTab::Persistence => &mut self.panel_app.user_settings_state.persistence_tab_scroll,
                                     UserSettingsTab::Server => &mut self.panel_app.user_settings_state.server_tab_scroll,
                                     UserSettingsTab::Performance => &mut self.panel_app.user_settings_state.performance_tab_scroll,
+                                    #[cfg(feature = "cloud")]
                                     UserSettingsTab::Account => &mut self.panel_app.user_settings_state.account_tab_scroll,
+                        #[cfg(feature = "cloud")]
                         UserSettingsTab::Shares => &mut self.panel_app.user_settings_state.shares_tab_scroll,
+                        #[cfg(feature = "cloud")]
                         UserSettingsTab::Friends => &mut self.panel_app.user_settings_state.account_tab_scroll,
+                        #[cfg(feature = "cloud")]
                         UserSettingsTab::Admin => &mut self.panel_app.user_settings_state.admin.scroll,
                                 };
                                 let _ = try_handle_wheel(x, y, scroll_step, &mut [(&info, scroll_state)]);

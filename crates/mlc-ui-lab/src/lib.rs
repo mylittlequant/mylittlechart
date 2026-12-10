@@ -17,9 +17,11 @@
 mod app_modals;
 #[cfg(target_arch = "wasm32")]
 mod approved_design;
-#[cfg(target_arch = "wasm32")]
+// The Community page hosts the server's own modal: it exists in a build
+// that has the server (`cloud`).
+#[cfg(all(target_arch = "wasm32", feature = "cloud"))]
 pub mod community;
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "cloud"))]
 mod community_messenger_fixture;
 #[cfg(target_arch = "wasm32")]
 pub mod concept;
@@ -598,7 +600,9 @@ pub fn start() -> Result<(), JsValue> {
     // `?page=community` boots the standalone Community-modal page
     // (`crate::community`, its own module doc) instead of the primitive-
     // settings lab below — a completely separate render loop, so this
-    // branch never constructs `LabState` at all.
+    // branch never constructs `LabState` at all. The page exists in a build
+    // that has the server (`cloud`); without it the query is ignored.
+    #[cfg(feature = "cloud")]
     if community::wants_community_page() {
         return community::start();
     }

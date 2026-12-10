@@ -28,12 +28,16 @@ use super::tables::{
     CANDLE_PATTERN_KEY_TABLE,
     CANDLE_PATTERN_SHORT_KEY_TABLE,
     POSITION_POINT_KEY_TABLE,
-    ADMIN_KEY_TABLE,
     SHELL_KEY_TABLE,
     CONCEPT_KEY_TABLE,
     SHARE_VIEWER_KEY_TABLE,
-    FORUM_KEY_TABLE,
+};
+// The server's own: checkout, admin, friends and the forum.
+#[cfg(feature = "cloud")]
+use super::tables::{
+    ADMIN_KEY_TABLE,
     CHECKOUT_KEY_TABLE,
+    FORUM_KEY_TABLE,
     FRIENDS_KEY_TABLE,
 };
 
@@ -4012,6 +4016,7 @@ impl uzor::i18n::Translate for ShareViewerKey {
 ///
 /// Variant order is **frozen** — discriminant == row index in
 /// `FORUM_KEY_TABLE`.
+#[cfg(feature = "cloud")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(usize)]
 pub enum ForumKey {
@@ -4041,6 +4046,7 @@ pub enum ForumKey {
     ReplyingTo = 10,
 }
 
+#[cfg(feature = "cloud")]
 impl ForumKey {
     pub const COUNT: usize = 11;
 
@@ -4051,6 +4057,7 @@ impl ForumKey {
     }
 }
 
+#[cfg(feature = "cloud")]
 impl uzor::i18n::Translate for ForumKey {
     #[inline]
     fn translate(self, lang_index: usize) -> &'static str {
@@ -4070,6 +4077,7 @@ impl uzor::i18n::Translate for ForumKey {
 ///
 /// Variant order is **frozen** — discriminant == row index in
 /// `ADMIN_KEY_TABLE`.
+#[cfg(feature = "cloud")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(usize)]
 pub enum AdminKey {
@@ -4271,6 +4279,7 @@ pub enum AdminKey {
     ChallengeOff = 97,
 }
 
+#[cfg(feature = "cloud")]
 impl AdminKey {
     pub const COUNT: usize = 98;
 
@@ -4281,6 +4290,7 @@ impl AdminKey {
     }
 }
 
+#[cfg(feature = "cloud")]
 impl uzor::i18n::Translate for AdminKey {
     #[inline]
     fn translate(self, lang_index: usize) -> &'static str {
@@ -4299,6 +4309,7 @@ impl uzor::i18n::Translate for AdminKey {
 ///
 /// Variant order is **frozen** — discriminant == row index in
 /// `CHECKOUT_KEY_TABLE`.
+#[cfg(feature = "cloud")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(usize)]
 pub enum CheckoutKey {
@@ -4472,6 +4483,7 @@ pub enum CheckoutKey {
     SignInWithKeyLink = 83,
 }
 
+#[cfg(feature = "cloud")]
 impl CheckoutKey {
     pub const COUNT: usize = 84;
 
@@ -4482,6 +4494,7 @@ impl CheckoutKey {
     }
 }
 
+#[cfg(feature = "cloud")]
 impl uzor::i18n::Translate for CheckoutKey {
     #[inline]
     fn translate(self, lang_index: usize) -> &'static str {
@@ -4497,6 +4510,7 @@ impl uzor::i18n::Translate for CheckoutKey {
 /// subscribers and personal invite links.
 ///
 /// Variant order is **frozen** — discriminant == row index in `FRIENDS_KEY_TABLE`.
+#[cfg(feature = "cloud")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(usize)]
 pub enum FriendsKey {
@@ -4592,6 +4606,7 @@ pub enum FriendsKey {
     Off = 44,
 }
 
+#[cfg(feature = "cloud")]
 impl FriendsKey {
     pub const COUNT: usize = 45;
 
@@ -4602,6 +4617,7 @@ impl FriendsKey {
     }
 }
 
+#[cfg(feature = "cloud")]
 impl uzor::i18n::Translate for FriendsKey {
     #[inline]
     fn translate(self, lang_index: usize) -> &'static str {

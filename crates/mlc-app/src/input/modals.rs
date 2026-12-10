@@ -2506,6 +2506,7 @@ impl ChartApp {
                     log::debug!("[ChartApp] close_topmost_modal_layer: preset_name_input closed");
                 }
                 // "Open shared chart…" overlay (native-share-viewer arc, 2026-09-06).
+                #[cfg(feature = "cloud")]
                 "share_open" => {
                     self.panel_app.share_open_state.close();
                     self.input_coordinator.borrow_mut().text_fields_mut().blur();
@@ -2513,10 +2514,12 @@ impl ChartApp {
                 }
                 // Checkout: an unfinished purchase is kept (the invoice stays
                 // payable), so Escape and a click outside are harmless.
+                #[cfg(feature = "cloud")]
                 "checkout" => {
                     self.panel_app.checkout_state.dismiss();
                     log::debug!("[ChartApp] close_topmost_modal_layer: checkout closed");
                 }
+                #[cfg(feature = "cloud")]
                 "share_settings" => {
                     self.panel_app.share_settings_state.is_open = false;
                     self.panel_app.share_settings_state.hits.clear();

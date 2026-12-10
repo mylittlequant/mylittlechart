@@ -595,11 +595,14 @@ pub struct ChartModalRenderResult {
     /// Preset name input modal result (if open).
     pub preset_name_input: Option<crate::layout::modals::preset_name_input::PresetNameInputResult>,
     /// "Open shared chart…" overlay result (if open, native-share-viewer
-    /// arc, 2026-09-06). Never `cfg(feature = "cloud")` — reading a share
-    /// is public.
+    /// arc, 2026-09-06). A share link lives on the server: a build without
+    /// the server has no overlay and no code for it.
+    #[cfg(feature = "cloud")]
     pub share_open: Option<crate::layout::modals::share_open::ShareOpenResult>,
+    #[cfg(feature = "cloud")]
     pub share_settings: Option<crate::layout::modals::share_settings::ShareSettingsResult>,
     /// Checkout modal result (if open): the account-key box's geometry.
+    #[cfg(feature = "cloud")]
     pub checkout: Option<crate::layout::modals::checkout::CheckoutResult>,
     /// Chart browser modal result (if open).
     pub chart_browser: Option<crate::layout::modals::chart_browser::ChartBrowserResult>,

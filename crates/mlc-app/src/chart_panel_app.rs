@@ -145,10 +145,9 @@ pub struct ChartPanelApp {
     /// public, so signed-out sessions open it too.
     pub share_open_state: ShareOpenState,
     pub share_settings_state: ShareSettingsState,
-    /// In-app checkout modal (plans, pay, anonymous key). Not
-    /// `cfg(feature = "cloud")`: the state and drawing are plain data, and the
-    /// entry-point buttons stay hidden until a shell with a driver switches
-    /// them on (`mlc_app_layout::ui::checkout::set_entry_points_enabled`).
+    /// In-app checkout modal (plans, pay, anonymous key). The server's: a
+    /// build without it has neither the state nor the drawing.
+    #[cfg(feature = "cloud")]
     pub checkout_state: mlc_app_layout::ui::checkout::CheckoutState,
     /// chart preset id -> live share token, filled when this chart is shared.
     pub chart_share_tokens: std::collections::HashMap<String, String>,
@@ -201,6 +200,7 @@ impl ChartPanelApp {
             preset_name_input: PresetNameInputState::default(),
             share_open_state: ShareOpenState::default(),
             share_settings_state: ShareSettingsState::default(),
+            #[cfg(feature = "cloud")]
             checkout_state: mlc_app_layout::ui::checkout::CheckoutState::default(),
             chart_share_tokens: std::collections::HashMap::new(),
             chart_browser: ChartBrowserState::default(),
@@ -877,8 +877,9 @@ impl ChartPanelApp {
 
         // "Open shared chart…" overlay (native-share-viewer arc,
         // 2026-09-06) — public even for signed-out sessions (reading a
-        // share is public), so unlike the cloud overlays below this is
-        // never `cfg(feature = "cloud")`.
+        // share needs no account), but a share link lives on the server:
+        // without it there is no overlay and no code for it.
+        #[cfg(feature = "cloud")]
         if self.share_open_state.is_open {
             use mlc_app_layout::layout::modals::share_open::render_share_open_overlay;
             result.share_open = Some(render_share_open_overlay(
@@ -891,6 +892,7 @@ impl ChartPanelApp {
                 input_coordinator,
             ));
         }
+        #[cfg(feature = "cloud")]
         if self.share_settings_state.is_open {
             use mlc_app_layout::layout::modals::share_settings::render_share_settings_overlay;
             result.share_settings = Some(render_share_settings_overlay(
@@ -1222,6 +1224,7 @@ impl ChartPanelApp {
         // Checkout — last, so it paints above whatever opened it (the Account
         // tab's Upgrade button, the Messages notice) and, on its own
         // `ModalOverlay` layer, wins their hit-test ties too.
+        #[cfg(feature = "cloud")]
         if self.checkout_state.is_open {
             result.checkout = Some(mlc_app_layout::layout::modals::checkout::render_checkout_modal(
                 ctx,

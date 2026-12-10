@@ -2237,6 +2237,7 @@ pub(super) static SHARE_VIEWER_KEY_TABLE: [[&str; N_LANG]; 11] = [
 // `every_chart_table_is_fully_translated` below. Column order matches
 // `Language::all()` (`lang.rs`): en, ru, es, de, fr, pt, zh, ja, ko, ar, it,
 // tr, pl, uk, hi.
+#[cfg(feature = "cloud")]
 pub(super) static FORUM_KEY_TABLE: [[&str; N_LANG]; 11] = [
     /* 0 ColBoard         */ [
         "Board", "Раздел", "Foro", "Forum", "Forum", "Fórum", "板块", "フォーラム", "게시판",
@@ -2301,6 +2302,7 @@ pub(super) static FORUM_KEY_TABLE: [[&str; N_LANG]; 11] = [
 // below. Column order matches `Language::all()` (`lang.rs`): en, ru, es, de,
 // fr, pt, zh, ja, ko, ar, it, tr, pl, uk, hi. Placeholders (`{name}`) are the
 // same set in every column of a row.
+#[cfg(feature = "cloud")]
 pub(super) static ADMIN_KEY_TABLE: [[&str; N_LANG]; 98] = [
     /* 0 TabAdmin */ [
         "Admin",
@@ -3978,6 +3980,7 @@ pub(super) static ADMIN_KEY_TABLE: [[&str; N_LANG]; 98] = [
 // `every_chart_table_is_fully_translated` below. Column order matches
 // `Language::all()` (`lang.rs`): en, ru, es, de, fr, pt, zh, ja, ko, ar, it,
 // tr, pl, uk, hi. `{name}` placeholders are substituted by the caller.
+#[cfg(feature = "cloud")]
 pub(super) static CHECKOUT_KEY_TABLE: [[&str; N_LANG]; 84] = [
     /* 0 Title */ [
         "Plans",
@@ -5417,6 +5420,7 @@ pub(super) static CHECKOUT_KEY_TABLE: [[&str; N_LANG]; 84] = [
 // `every_chart_table_is_fully_translated` below. Column order matches
 // `Language::all()`: en, ru, es, de, fr, pt, zh, ja, ko, ar, it, tr, pl, uk, hi.
 // `{name}` placeholders are substituted by the caller.
+#[cfg(feature = "cloud")]
 pub(super) static FRIENDS_KEY_TABLE: [[&str; N_LANG]; 45] = [
     /* 0 ShowInSearch */ [
         "Show me in search",
@@ -6232,9 +6236,13 @@ mod completeness {
         assert_full("HEAD_SHOULDERS_KEY_TABLE", &HEAD_SHOULDERS_KEY_TABLE);
         assert_full("POSITION_POINT_KEY_TABLE", &POSITION_POINT_KEY_TABLE);
         assert_full("SHARE_VIEWER_KEY_TABLE", &SHARE_VIEWER_KEY_TABLE);
+        #[cfg(feature = "cloud")]
         assert_full("FORUM_KEY_TABLE", &FORUM_KEY_TABLE);
+        #[cfg(feature = "cloud")]
         assert_full("ADMIN_KEY_TABLE", &ADMIN_KEY_TABLE);
+        #[cfg(feature = "cloud")]
         assert_full("CHECKOUT_KEY_TABLE", &CHECKOUT_KEY_TABLE);
+        #[cfg(feature = "cloud")]
         assert_full("FRIENDS_KEY_TABLE", &FRIENDS_KEY_TABLE);
         assert_full("CANDLE_PATTERN_SHORT_KEY_TABLE", &CANDLE_PATTERN_SHORT_KEY_TABLE);
     }
@@ -6291,9 +6299,13 @@ mod completeness {
         assert_no_autodetector_wording("CANDLE_PATTERN_KEY_TABLE", &CANDLE_PATTERN_KEY_TABLE);
         assert_no_autodetector_wording("CANDLE_PATTERN_SHORT_KEY_TABLE", &CANDLE_PATTERN_SHORT_KEY_TABLE);
         assert_no_autodetector_wording("SHARE_VIEWER_KEY_TABLE", &SHARE_VIEWER_KEY_TABLE);
+        #[cfg(feature = "cloud")]
         assert_no_autodetector_wording("FORUM_KEY_TABLE", &FORUM_KEY_TABLE);
+        #[cfg(feature = "cloud")]
         assert_no_autodetector_wording("ADMIN_KEY_TABLE", &ADMIN_KEY_TABLE);
+        #[cfg(feature = "cloud")]
         assert_no_autodetector_wording("CHECKOUT_KEY_TABLE", &CHECKOUT_KEY_TABLE);
+        #[cfg(feature = "cloud")]
         assert_no_autodetector_wording("FRIENDS_KEY_TABLE", &FRIENDS_KEY_TABLE);
     }
 }
