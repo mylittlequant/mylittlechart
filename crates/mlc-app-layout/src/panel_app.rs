@@ -3651,8 +3651,14 @@ fn chart_toolbar_find_dropdown_items(
     toolbar_config: &ToolbarConfig,
     presets: &[mlc_core::PresetSummary],
     active_preset_id: &str,
+    #[cfg(feature = "cloud")]
     account_signed_in: bool,
+    #[cfg(not(feature = "cloud"))]
+    _account_signed_in: bool,
+    #[cfg(feature = "cloud")]
     send_to_chat: bool,
+    #[cfg(not(feature = "cloud"))]
+    _send_to_chat: bool,
 ) -> Option<Vec<DropdownItemDef>> {
         // Special case: symbol_selector's inline fast-search dropdown
         // (symbol-search-compare-inner arc, Wave 2, кусок 4). The toolbar
@@ -3690,14 +3696,21 @@ fn chart_toolbar_find_dropdown_items(
         // ShareLink row exists ONLY for signed-in users (owner ruling —
         // anonymous sessions see exactly Clipboard / DownloadFile).
         if dropdown_id == "screenshot" {
-            let mut items = vec![
+            let items = vec![
                 DropdownItemDef::action("shot_clipboard", "Clipboard").with_icon(ToolbarIconId::new("Copy")),
                 DropdownItemDef::action("shot_download", "Download File").with_icon(ToolbarIconId::new("CloudDownload")),
             ];
-            if account_signed_in {
-                items.push(DropdownItemDef::action("shot_share_link", "Share Link").with_icon(ToolbarIconId::new("NewWindow")));
-                items.push(DropdownItemDef::action(mlc_core::toolbar::SHARE_SETTINGS_ACTION_ID, "Share settings…"));
-            }
+            // A share link lives behind the server, so the rows that make
+            // one stand only where it is compiled in.
+            #[cfg(feature = "cloud")]
+            let items = if account_signed_in {
+                items.into_iter().chain([
+                    DropdownItemDef::action("shot_share_link", "Share Link").with_icon(ToolbarIconId::new("NewWindow")),
+                    DropdownItemDef::action(mlc_core::toolbar::SHARE_SETTINGS_ACTION_ID, "Share settings…"),
+                ]).collect()
+            } else {
+                items
+            };
             return Some(items);
         }
 
@@ -3708,6 +3721,7 @@ fn chart_toolbar_find_dropdown_items(
         // chart…" overlay via `mlc_core::toolbar::OPEN_SHARE_ACTION_ID` (see
         // that constant's own doc for why this builder, not static
         // `ToolbarItemDef` data, owns the row list).
+        #[cfg(feature = "cloud")]
         if dropdown_id == "share_chart" {
             let mut items = vec![
                 DropdownItemDef::action("share_chart", "Share live chart").with_icon(ToolbarIconId::new("Globe")),

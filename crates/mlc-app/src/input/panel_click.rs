@@ -4308,6 +4308,7 @@ impl ChartApp {
                 // `ui/dispatch` (`dropdown:screenshot:shot_share_link`) can
                 // still reach this generic fallback with no row ever having
                 // been drawn — same refusal style as `share_chart` above.
+                #[cfg(feature = "cloud")]
                 if dropdown_id == "screenshot"
                     && item_id == "shot_share_link"
                     && !self.panel_app.user_settings_state.account_signed_in
@@ -7416,6 +7417,7 @@ impl ChartApp {
                     }
                     log::debug!("[ChartApp] wizard: back to page {}", current_page.saturating_sub(1));
                 }
+                #[cfg(feature = "cloud")]
                 "wizard_open_browser" => {
                     // Start device auth link flow (same as sign_in button)
                     self.pending_updater_cmd = Some("start_device_auth".to_string());
@@ -8375,10 +8377,12 @@ impl ChartApp {
                         log::debug!("[ChartApp] profile_delete: deleting profile id = {}", id);
                     }
                 }
+                #[cfg(feature = "cloud")]
                 "profile_mgr:sign_in" => {
                     self.pending_updater_cmd = Some("start_device_auth".to_string());
                     log::debug!("[ChartApp] profile_mgr: sign_in via device auth link");
                 }
+                #[cfg(feature = "cloud")]
                 "profile_mgr:logout" => {
                     self.pending_updater_cmd = Some("logout".to_string());
                     log::debug!("[ChartApp] profile_mgr: logout requested");

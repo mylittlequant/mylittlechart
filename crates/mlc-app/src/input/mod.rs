@@ -3004,6 +3004,9 @@ impl ChartApp {
             // a modal, so a field whose modal is not listed in this block is
             // a picture of a field. It draws, it registers a click zone, it
             // publishes geometry, and the store still never sees the press.
+            // Both field families are the server's (the Account tab and the
+            // admin fields stand only with `cloud`), so the arm is too.
+            #[cfg(feature = "cloud")]
             if self.panel_app.user_settings_state.is_open {
                 if let Some(ref us) = result.user_settings {
                     let hit = us.content_items.iter()

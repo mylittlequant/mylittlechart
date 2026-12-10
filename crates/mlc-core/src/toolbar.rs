@@ -40,6 +40,7 @@ pub const FAVORITES_BAR_GRIP_ITEM_ID: &str = "__grip__";
 /// `FAVORITES_ADD_DROPDOWN_ID` flat all-drawing-tools picker next to the bar.
 pub const FAVORITES_BAR_ADD_ITEM_ID: &str = "__add__";
 
+#[cfg(feature = "cloud")]
 /// Dropdown-item id for "Open shared chart…" — the second row of the
 /// `share_chart` toolbar button's planned camera-style double-click dropdown
 /// (native-share-viewer arc, `docs/mlc/plans/native-share-viewer-and-chart-
@@ -56,6 +57,7 @@ pub const FAVORITES_BAR_ADD_ITEM_ID: &str = "__add__";
 /// on submit, call `ChartApp::request_open_share`.
 pub const OPEN_SHARE_ACTION_ID: &str = "open_share";
 
+#[cfg(feature = "cloud")]
 /// Hover-menu row that opens the share-settings overlay.
 pub const SHARE_SETTINGS_ACTION_ID: &str = "share_settings";
 
