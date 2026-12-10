@@ -16,7 +16,7 @@ uzor-framework = { version = "=1.5.57", path = "../../../uzor/uzor-framework", d
 serde_json = { version = "1", optional = true }
 # Live data (feature `live`): one exchange through mlc's data bridge.
 mlc-backend-data-bridge = { version = "0.5.667", path = "../mlc-backend-data-bridge", package = "mylittlechart-backend-data-bridge", optional = true }
-digdigdig3 = { version = "=0.3.33", path = "../../../digdigdig3/crates/digdigdig3", optional = true }
+digdigdig3 = { version = "=0.3.34", path = "../../../digdigdig3/crates/digdigdig3", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio = { version = "1", features = ["sync", "macros", "rt-multi-thread"], optional = true }

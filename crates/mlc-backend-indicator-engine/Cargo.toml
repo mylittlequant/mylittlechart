@@ -24,7 +24,7 @@ mlc-core = { version = "0.5.667", path = "../mlc-core", package = "mylittlechart
 # re-exports BarIndicatorId, IndicatorInstance, RenderingMetadata, and
 # IndicatorValue from mli while keeping the mlc-owned UI layer
 # (IndicatorManager state, SignalEngine, value_adapter, indicator_bridge).
-mli = { version = "=0.2.3", package = "mylittleindicators" }
+mli = { version = "=0.2.4", package = "mylittleindicators" }
 
 [lints]
 workspace = true
