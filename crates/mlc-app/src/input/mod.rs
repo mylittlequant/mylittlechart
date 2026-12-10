@@ -652,8 +652,7 @@ impl ChartApp {
             || self.panel_app.compare_settings_state.is_open()
             || self.panel_app.chart_settings_state.is_open
             || self.panel_app.preset_name_input.is_open
-            || self.panel_app.share_open_state.is_open
-            || self.panel_app.share_settings_state.is_open
+            || self.share_dialog_open()
             || self.checkout_modal_open()
             || self.panel_app.chart_browser.is_open
             || self.panel_app.overlay_settings_state.is_open
@@ -673,6 +672,18 @@ impl ChartApp {
 
     #[cfg(not(feature = "cloud"))]
     pub(crate) fn checkout_modal_open(&self) -> bool {
+        false
+    }
+
+    /// Whether "Open shared chart…" or the share-settings dialog is open.
+    /// `false` on a build without the server, where neither exists.
+    #[cfg(feature = "cloud")]
+    pub(crate) fn share_dialog_open(&self) -> bool {
+        self.panel_app.share_open_state.is_open || self.panel_app.share_settings_state.is_open
+    }
+
+    #[cfg(not(feature = "cloud"))]
+    pub(crate) fn share_dialog_open(&self) -> bool {
         false
     }
 
@@ -4603,6 +4614,7 @@ impl ChartApp {
             self.panel_app.user_settings_state.update_drag(x, y);
             return;
         }
+        #[cfg(feature = "cloud")]
         if self.panel_app.share_settings_state.is_dragging {
             self.panel_app.share_settings_state.update_drag(x, y);
             return;
@@ -5778,6 +5790,7 @@ impl ChartApp {
             log::debug!("[ChartApp] user_settings modal drag ended");
             return;
         }
+        #[cfg(feature = "cloud")]
         if self.panel_app.share_settings_state.is_dragging {
             self.panel_app.share_settings_state.end_drag();
             return;

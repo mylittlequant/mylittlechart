@@ -269,6 +269,7 @@ impl PresetNameInputState {
 // Share-Open Overlay State
 // =============================================================================
 
+#[cfg(feature = "cloud")]
 /// State for the "Open shared chart…" overlay (native-share-viewer arc,
 /// 2026-09-06) — reached from the `share_chart` (globe) toolbar button's
 /// camera-style double-click dropdown by selecting
@@ -285,6 +286,7 @@ pub struct ShareOpenState {
     pub is_open: bool,
 }
 
+#[cfg(feature = "cloud")]
 impl ShareOpenState {
     /// Open the overlay. The caller (the dropdown-select click handler)
     /// still owns seeding the `SHARE_OPEN_INPUT` field — this struct holds
@@ -300,6 +302,7 @@ impl ShareOpenState {
     }
 }
 
+#[cfg(feature = "cloud")]
 /// Share-settings overlay. Presets pick the default rights for the next
 /// Share and, when this chart already has a link, patch that link.
 /// `hits` is `(nick, label)` from the nick search.
@@ -319,6 +322,7 @@ pub struct ShareSettingsState {
     pub drag_offset: Option<(f64, f64)>,
 }
 
+#[cfg(feature = "cloud")]
 impl ShareSettingsState {
     pub fn start_drag(&mut self, mouse_x: f64, mouse_y: f64, modal_x: f64, modal_y: f64) {
         self.is_dragging = true;

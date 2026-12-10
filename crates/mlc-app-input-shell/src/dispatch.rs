@@ -19,6 +19,7 @@ use crate::tooltip::TooltipState;
 /// Hover on the share globe or the camera opens that button's menu
 /// instead of a tooltip. Click still fires the button's own action.
 fn sync_share_hover_menu(chart: &mut mlc_app::ChartApp) {
+    #[cfg(feature = "cloud")]
     if chart.panel_app.share_settings_state.is_open || chart.panel_app.share_open_state.is_open {
         return;
     }

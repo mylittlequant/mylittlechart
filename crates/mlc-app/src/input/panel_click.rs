@@ -3780,16 +3780,12 @@ impl ChartApp {
             // community button (right toolbar, above events) opens/closes
             // the Community modal (Forum + Messages) directly, same
             // "toggle a modal, not a sidebar panel" shape as chart_settings
-            // above (community-modal arc W1). No-op without the `cloud`
-            // feature — the button itself draws unconditionally
-            // (`right_toolbar()`), but there is no `CommunityState` to
-            // toggle without it.
+            // above (community-modal arc W1). The button and the modal are
+            // the server's: both exist only with `cloud`.
+            #[cfg(feature = "cloud")]
             if item_id == "community" {
-                #[cfg(feature = "cloud")]
-                {
-                    self.panel_app.community_state.toggle();
-                    log::debug!("[ChartApp] community modal toggled: {}", self.panel_app.community_state.is_open);
-                }
+                self.panel_app.community_state.toggle();
+                log::debug!("[ChartApp] community modal toggled: {}", self.panel_app.community_state.is_open);
                 return;
             }
 
@@ -3820,14 +3816,13 @@ impl ChartApp {
             // same way `"screenshot"`'s arm in `handle_toolbar_click_with_
             // chart` owns the camera button's own double-click, just
             // factored out here because the account-signed-in gate above
-            // must run BEFORE it.
+            // must run BEFORE it. The server's: no link, no stream and no
+            // sign-in overlay without it.
+            #[cfg(feature = "cloud")]
             if item_id == "share_chart" {
                 if !self.panel_app.user_settings_state.account_signed_in {
                     log::warn!("[ChartApp] share_chart refused: account_signed_in=false");
-                    #[cfg(feature = "cloud")]
-                    {
-                        self.panel_app.cloud_login_state.open();
-                    }
+                    self.panel_app.cloud_login_state.open();
                     return;
                 }
                 if self.panel_app.toolbar_state.handle_share_click() {
@@ -3837,13 +3832,11 @@ impl ChartApp {
                 self.process_chart_out_event(mlc_core::events::ChartOutEvent::ShareLiveChart);
                 return;
             }
+            #[cfg(feature = "cloud")]
             if item_id == "share_stream" {
                 if !self.panel_app.user_settings_state.account_signed_in {
                     log::warn!("[ChartApp] share_stream refused: account_signed_in=false");
-                    #[cfg(feature = "cloud")]
-                    {
-                        self.panel_app.cloud_login_state.open();
-                    }
+                    self.panel_app.cloud_login_state.open();
                     return;
                 }
                 self.process_chart_out_event(mlc_core::events::ChartOutEvent::ShareStreamChart);

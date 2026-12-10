@@ -26,8 +26,11 @@ use mlc_app_layout::ui::modal_settings::{
     PrimitiveSettingsState, IndicatorSettingsState, ChartSettingsState,
     IndicatorOverlayState, OverlaySettingsState, TagsTabsState,
     PresetNameInputState, ChartBrowserState, AlertSettingsState,
-    CompareSettingsState, CredentialsState, ShareOpenState, ShareSettingsState,
+    CompareSettingsState, CredentialsState,
 };
+// The two share dialogs are the server's.
+#[cfg(feature = "cloud")]
+use mlc_app_layout::ui::modal_settings::{ShareOpenState, ShareSettingsState};
 use mlc_app_layout::ui::context_menu::ContextMenuState;
 use mlc_app_layout::layout::render_frame::{ChartModalRenderResult, ChartModalLayout};
 use mlc_app_layout::layout::modals::{
@@ -143,7 +146,9 @@ pub struct ChartPanelApp {
     /// "Open shared chart…" overlay state (native-share-viewer arc,
     /// 2026-09-06). Not `cfg(feature = "cloud")` — reading a share is
     /// public, so signed-out sessions open it too.
+    #[cfg(feature = "cloud")]
     pub share_open_state: ShareOpenState,
+    #[cfg(feature = "cloud")]
     pub share_settings_state: ShareSettingsState,
     /// In-app checkout modal (plans, pay, anonymous key). The server's: a
     /// build without it has neither the state nor the drawing.
@@ -198,7 +203,9 @@ impl ChartPanelApp {
             active_preset_id: "__default__".to_string(),
             open_tabs: Vec::new(),
             preset_name_input: PresetNameInputState::default(),
+            #[cfg(feature = "cloud")]
             share_open_state: ShareOpenState::default(),
+            #[cfg(feature = "cloud")]
             share_settings_state: ShareSettingsState::default(),
             #[cfg(feature = "cloud")]
             checkout_state: mlc_app_layout::ui::checkout::CheckoutState::default(),

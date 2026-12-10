@@ -634,6 +634,7 @@ pub fn chart_toolbar_render_toolbars(
                     "screenshot" => tb.is_active(id)
                         || tb.screenshot_destination != mlc_core::state::toolbar_state::ScreenshotDestination::Clipboard,
                     // Camcorder: pressed while this tab publishes or watches.
+                    #[cfg(feature = "cloud")]
                     "share_stream" => tb.is_active(id) || tb.share_stream.is_pressed(),
                     _ => tb.is_active(id),
                 }
@@ -646,6 +647,7 @@ pub fn chart_toolbar_render_toolbars(
                 control_sections,
                 |id| match id {
                     "screenshot" => tb.screenshot_destination != mlc_core::state::toolbar_state::ScreenshotDestination::Clipboard,
+                    #[cfg(feature = "cloud")]
                     "share_stream" => tb.share_stream.icon_name().is_some(),
                     _ => false,
                 },
@@ -655,6 +657,7 @@ pub fn chart_toolbar_render_toolbars(
                         mlc_core::state::toolbar_state::ScreenshotDestination::ShareLink => Some("NewWindow"),
                         mlc_core::state::toolbar_state::ScreenshotDestination::Clipboard => None,
                     },
+                    #[cfg(feature = "cloud")]
                     "share_stream" => tb.share_stream.icon_name(),
                     _ => None,
                 },
@@ -932,6 +935,7 @@ pub fn chart_toolbar_render_toolbars(
             // same `retain`-by-id idiom `split_symbol_compare` uses for
             // `compare` above. `panel_click.rs`'s intercept refusal stays as
             // a backstop for stale rendered state.
+            #[cfg(feature = "cloud")]
             drop_signed_in_only_controls(&mut control_sections, account_signed_in);
 
             let control_config = TcConfig {
@@ -3878,8 +3882,10 @@ fn chart_toolbar_find_submenu_items(_tb: &ChartToolbarState, submenu_id: &str, t
 /// Control-strip buttons that need a cloud session: the globe (`share_chart`,
 /// live-share link) and the camcorder (`share_stream`, Live). One list, one
 /// predicate: a signed-out session gets neither, drawn or disabled.
+#[cfg(feature = "cloud")]
 const SIGNED_IN_ONLY_CONTROLS: [&str; 2] = ["share_chart", "share_stream"];
 
+#[cfg(feature = "cloud")]
 fn drop_signed_in_only_controls(sections: &mut [ToolbarSection], account_signed_in: bool) {
     if account_signed_in {
         return;
@@ -3891,6 +3897,7 @@ fn drop_signed_in_only_controls(sections: &mut [ToolbarSection], account_signed_
     }
 }
 
+#[cfg(feature = "cloud")]
 #[cfg(test)]
 mod signed_in_only_controls_tests {
     use super::*;
