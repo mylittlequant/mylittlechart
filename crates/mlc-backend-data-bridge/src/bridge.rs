@@ -784,7 +784,7 @@ pub struct DataBridge {
 /// sentence misses that. The chart paints the sentence alone.
 #[cfg(feature = "onion")]
 fn onion_sentence_if_present(text: &str) -> Option<&'static str> {
-    let sentence = crate::ONION_SENTENCE;
+    let sentence = digdigdig3::core::onion::SENTENCE;
     if text.contains(sentence) {
         Some(sentence)
     } else {
@@ -5525,14 +5525,14 @@ mod cors_proxy_tests {
         let wrapped = "core error: get_klines failed: Does not work on onion. Switch to clearnet.";
         assert_eq!(
             DataBridge::phase_a_fail_message(ExchangeId::Binance, &wrapped),
-            crate::ONION_SENTENCE
+            digdigdig3::core::onion::SENTENCE
         );
         assert_eq!(
             DataBridge::phase_a_fail_message(ExchangeId::KuCoin, &wrapped),
-            crate::ONION_SENTENCE
+            digdigdig3::core::onion::SENTENCE
         );
         let ordinary = DataBridge::phase_a_fail_message(ExchangeId::Binance, &"HTTP error: reset");
         assert!(ordinary.contains("klines unavailable"));
-        assert!(!ordinary.contains(crate::ONION_SENTENCE));
+        assert!(!ordinary.contains(digdigdig3::core::onion::SENTENCE));
     }
 }

@@ -24,23 +24,21 @@ resolved relative to the CRATE directory, not the shell's cwd, so the
 production output lands in `mylittlechart/dist/` with two levels up:
 
 ```sh
-wasm-pack build crates/mlc-app-shell-web --target web --release --out-dir ../../dist/mlc-app-shell-web --features cloud
+wasm-pack build crates/mlc-app-shell-web --target web --release --out-dir ../../dist/mlc-app-shell-web --features server
 ```
 
-A hosting that serves the page on an onion vhost adds the `onion` feature,
-which brings `cloud`. The first-paint seed, the feed-error sentence and the
-kline-socket display series come with it; without it none of that is compiled:
+`server` is the build with the server behind it; `cloud` is the same switch
+under the name the libraries know.
+
+A hosting that serves the page on an onion vhost adds `onion`: the
+first-paint seed, the feed-error sentence and the kline-socket display series.
+`onion` brings `server` and reaches the digger (`digdigdig3/onion` makes the
+digger name the reason), so there is no build with the onion page and without
+the server, and without `onion` none of that is compiled:
 
 ```sh
-wasm-pack build crates/mlc-app-shell-web --target web --release --out-dir ../../dist/mlc-app-shell-web --features cloud,onion,digdigdig3/onion
+wasm-pack build crates/mlc-app-shell-web --target web --release --out-dir ../../dist/mlc-app-shell-web --features onion
 ```
-
-`digdigdig3/onion` is the digger's own feature, and it comes from the command
-line only: no manifest of this workspace turns it on, so every package can go
-to crates.io (`mylittleindicators` pins `digdigdig3-core` where that feature
-does not exist yet, and a graph holds one compatible version of a crate). The
-chart recognises the digger's sentence by its words; the flag is what makes
-the digger say it.
 
 Two traps, both hit for real (2026-08-30 and, per the landing handoff,
 2026-08-25):

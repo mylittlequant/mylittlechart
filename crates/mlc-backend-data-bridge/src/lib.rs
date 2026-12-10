@@ -132,14 +132,6 @@ pub fn set_archive_proxy_base(base: String) {
     *guard = if base.is_empty() { None } else { Some(base) };
 }
 
-/// The user-facing sentence of a call blocked on an onion page. This crate's
-/// own: the digger says it only where the hosting turned the digger's
-/// `onion` feature on, and no manifest of this workspace does that (see the
-/// `onion` feature) — the sentence is recognised by its words, wherever a
-/// station wrapper buried it.
-#[cfg(feature = "onion")]
-pub const ONION_SENTENCE: &str = "Does not work on onion. Switch to clearnet.";
-
 /// True when this wasm page was loaded from an onion vhost.
 #[cfg(all(feature = "onion", target_arch = "wasm32"))]
 pub fn page_is_onion() -> bool {

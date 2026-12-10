@@ -1603,7 +1603,7 @@ impl ChartApp {
 /// is a genuinely different class: the venue answered, it just had nothing.
 #[cfg(feature = "onion")]
 fn is_onion_sentence(msg: &str) -> bool {
-    msg.contains(mlc_backend_data_bridge::ONION_SENTENCE)
+    msg.contains(digdigdig3::core::onion::SENTENCE)
 }
 
 fn classify_label(msg: &str) -> Option<&'static str> {
@@ -1727,7 +1727,7 @@ fn classify_label(msg: &str) -> Option<&'static str> {
 pub(crate) fn classify_watchlist_feed_error(msg: &str) -> String {
     #[cfg(feature = "onion")]
     if is_onion_sentence(msg) {
-        return mlc_backend_data_bridge::ONION_SENTENCE.to_string();
+        return digdigdig3::core::onion::SENTENCE.to_string();
     }
     match classify_label(msg) {
         Some(label) => label.to_string(),
@@ -1753,7 +1753,7 @@ pub(crate) fn classify_watchlist_feed_error(msg: &str) -> String {
 pub(crate) fn classify_chart_feed_error(msg: &str) -> String {
     #[cfg(feature = "onion")]
     if is_onion_sentence(msg) {
-        return mlc_backend_data_bridge::ONION_SENTENCE.to_string();
+        return digdigdig3::core::onion::SENTENCE.to_string();
     }
     let cause = strip_wrapper_noise(msg.trim());
     match classify_label(msg) {
