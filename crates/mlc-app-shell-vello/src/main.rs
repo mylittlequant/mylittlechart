@@ -27,6 +27,7 @@ pub mod messenger_io;
 mod platform;
 mod render;
 mod screenshot;
+#[cfg(feature = "cloud")]
 mod telemetry;
 mod tooltip;
 mod window;
@@ -558,6 +559,7 @@ struct App<'s> {
     /// after the `DataBridge` exists. `cmd_tx` forwards user-triggered
     /// commands (logout, force-check, ...); `status_rx`/`auth_rx` are polled
     /// by UI code that needs to react to update/auth state.
+    #[cfg(feature = "cloud")]
     updater_handle: mlc_updater::UpdaterHandle,
     /// Edge-detector for the cloud Download overlay: whether any window had
     /// it open as of the previous frame. Flips false→true drives exactly one
@@ -593,6 +595,7 @@ struct App<'s> {
     /// cannot implement the trait. Refreshed once a second below and on
     /// resize/GPU-init; read by the updater's background task on its own
     /// hourly clock.
+    #[cfg(feature = "cloud")]
     telemetry: std::sync::Arc<telemetry::AppTelemetry>,
     /// Wall-clock time of the last per-second maintenance pass (snapshots, sysinfo).
     last_indicator_snapshot: web_time::Instant,
@@ -1549,7 +1552,9 @@ impl App<'_> {
         // and the agent server above already use; no second runtime is built
         // here. Must come after `core`/`bridge` exist (server_port, data_dir
         // and profile_id below all read from them).
+        #[cfg(feature = "cloud")]
         let telemetry = std::sync::Arc::new(telemetry::AppTelemetry::new(bridge.clone()));
+        #[cfg(feature = "cloud")]
         let updater_handle = mlc_updater::start(
             &live_data_handle,
             telemetry.clone(),
@@ -1643,6 +1648,7 @@ impl App<'_> {
             .map(|info| (info.name, info.driver_info))
             .unwrap_or_default();
         info!("[App] render backend {:?} on GPU: {} ({})", render_hub.active(), gpu_name, gpu_driver);
+        #[cfg(feature = "cloud")]
         telemetry.set_gpu_name(&gpu_name);
 
         // ── Background sysinfo sampler ────────────────────────────────────────
@@ -1716,6 +1722,7 @@ impl App<'_> {
             _phantom: std::marker::PhantomData,
             agent_state: Some(agent_state),
             listener_handle: None,
+            #[cfg(feature = "cloud")]
             updater_handle,
             #[cfg(feature = "cloud")]
             download_overlay_was_open: false,
@@ -1725,6 +1732,7 @@ impl App<'_> {
             news_feed_tx,
             #[cfg(feature = "cloud")]
             news_feed_rx,
+            #[cfg(feature = "cloud")]
             telemetry,
             last_indicator_snapshot: web_time::Instant::now(),
             agent_snapshot_phase: 0,
@@ -1899,6 +1907,7 @@ impl App<'_> {
         // Telemetry's screen_width/screen_height: seeded here at creation,
         // kept current by the same Resized handler that already drives the
         // surface resize (see `window/event_handler.rs`) — no separate event path.
+        #[cfg(feature = "cloud")]
         self.telemetry.set_screen_size(size.width, size.height);
 
         // The window's swapchain and paint context. A failure here is not
@@ -4667,7 +4676,9 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // cycle now rather than waiting for the next unrelated trigger
             // (ForceSync / sign-in / SetSyncEnabled). See
             // `ChartApp::alerts_sync_dirty`'s own doc.
+            #[cfg(feature = "cloud")]
             let any_alerts_sync_dirty = self.windows.values().any(|pw| pw.chart.alerts_sync_dirty);
+            #[cfg(feature = "cloud")]
             if any_alerts_sync_dirty {
                 let _ = self.updater_handle.cmd_tx.send(
                     mlc_updater::UpdaterCommand::SyncPushChanged(vec!["alerts".to_string()]),
@@ -4786,6 +4797,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
         // path in this application that replaces the running process, and it
         // exists only because someone pressed a control that said "Restart" —
         // the updater installs quietly and then waits (see `ChromeUpdate`).
+        #[cfg(feature = "cloud")]
         if self.windows.values().any(|pw| pw.restart_requested) {
             for pw in self.windows.values_mut() {
                 pw.restart_requested = false;
@@ -5256,6 +5268,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                 // Emitted by `mlc-app/src/input/panel_click.rs` (profile_mgr
                 // sign_in / logout buttons). Both routes through the OTA/auth
                 // background task started in `App::new`.
+                #[cfg(feature = "cloud")]
                 if cmd_str == "logout" {
                     cmd_handled = true;
                     let _ = self.updater_handle.cmd_tx.send(mlc_updater::UpdaterCommand::Logout);
@@ -5275,7 +5288,9 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                         );
                     }
                     info!("[App] logout requested — forwarded to updater");
-                } else if cmd_str == "start_device_auth" {
+                }
+                #[cfg(feature = "cloud")]
+                if cmd_str == "start_device_auth" {
                     cmd_handled = true;
                     // Native does not use the device-code flow at all. It has
                     // a loopback OAuth flow already — `mlc_updater`'s
@@ -6729,11 +6744,13 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // never a signed-in session, whatever an old token store still
             // holds, and the local capabilities a server build grants a
             // signed-in caller are granted by the build itself.
-            let account_signed_in = cfg!(feature = "cloud")
-                && matches!(
-                    *self.updater_handle.auth_rx.borrow(),
-                    mlc_updater::AuthStatus::LoggedIn { .. }
-                );
+            #[cfg(not(feature = "cloud"))]
+            let account_signed_in = false;
+            #[cfg(feature = "cloud")]
+            let account_signed_in = matches!(
+                *self.updater_handle.auth_rx.borrow(),
+                mlc_updater::AuthStatus::LoggedIn { .. }
+            );
             // Sign-in completed → system event (owner ask 2026-09-05, scope
             // §8): edge off the same `auth_rx` channel `account_signed_in`/
             // `account_label` read via plain `.borrow()` above/below —
@@ -6750,8 +6767,11 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // read — a second, separate `has_changed()` call below would
             // find the "changed" bit already consumed by the
             // `borrow_and_update()` this match already does.
+            #[cfg(not(feature = "cloud"))]
+            let (newly_signed_in_as, just_signed_out): (Option<String>, bool) = (None, false);
+            #[cfg(feature = "cloud")]
             let (newly_signed_in_as, just_signed_out): (Option<String>, bool) =
-                if cfg!(feature = "cloud") && self.updater_handle.auth_rx.has_changed().unwrap_or(false) {
+                if self.updater_handle.auth_rx.has_changed().unwrap_or(false) {
                     match &*self.updater_handle.auth_rx.borrow_and_update() {
                         mlc_updater::AuthStatus::LoggedIn { display_name, .. } => (Some(display_name.clone()), false),
                         mlc_updater::AuthStatus::NotLoggedIn => (None, true),
@@ -6881,18 +6901,17 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // The chrome's sign-in button reads the same channel, so the
             // strip cannot disagree with the settings modal about who is
             // signed in — one source, two readers.
+            #[cfg(not(feature = "cloud"))]
+            let (account_label, account_provider): (Option<String>, Option<String>) = (None, None);
+            #[cfg(feature = "cloud")]
             let (account_label, account_provider): (Option<String>, Option<String>) =
-                if cfg!(feature = "cloud") {
-                    match &*self.updater_handle.auth_rx.borrow() {
-                        mlc_updater::AuthStatus::LoggedIn {
-                            display_name,
-                            provider,
-                            ..
-                        } => (Some(display_name.clone()), Some(provider.clone())),
-                        _ => (None, None),
-                    }
-                } else {
-                    (None, None)
+                match &*self.updater_handle.auth_rx.borrow() {
+                    mlc_updater::AuthStatus::LoggedIn {
+                        display_name,
+                        provider,
+                        ..
+                    } => (Some(display_name.clone()), Some(provider.clone())),
+                    _ => (None, None),
                 };
             // An installed update waiting for a restart: the chrome's download
             // button becomes a restart glyph in the accent, and it stays that
@@ -6902,6 +6921,10 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // button with four readings; the toast that used to announce a
             // pending restart is gone, because a toast fades and the pending
             // restart does not (owner, 2026-09-04).
+            // Without the server there is no updater and no update to read.
+            #[cfg(not(feature = "cloud"))]
+            let update_state = mlc_app_input_shell::chrome::ChromeUpdate::Idle;
+            #[cfg(feature = "cloud")]
             let update_state = {
                 use mlc_app_input_shell::chrome::ChromeUpdate;
                 match &*self.updater_handle.status_rx.borrow() {
@@ -6927,6 +6950,9 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // Resolved to an owned tuple (mirrors `newly_signed_in_as`
             // above) so the `watch::Ref` guard is gone before
             // `system_event_window_mut()` needs `&mut self` again.
+            #[cfg(not(feature = "cloud"))]
+            let new_update_event: Option<(&'static str, String, bool)> = None;
+            #[cfg(feature = "cloud")]
             let new_update_event: Option<(&'static str, String, bool)> =
                 if self.updater_handle.status_rx.has_changed().unwrap_or(false) {
                     match &*self.updater_handle.status_rx.borrow_and_update() {
@@ -7042,6 +7068,10 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // last fetch failed) reads as `false` here, matching the
             // "degrade to free, never to paid" rule enforced on the
             // publish side in `mlc_updater::do_entitlements_check`.
+            // Without the server no tier is ever answered: the free tier.
+            #[cfg(not(feature = "cloud"))]
+            let multi_profile = false;
+            #[cfg(feature = "cloud")]
             let multi_profile = self
                 .updater_handle
                 .entitlements_rx
@@ -7129,10 +7159,12 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // Outcome of the last submitted gift code. `RedeemState` is the
             // updater's word for it; `RedeemStatus` is the Account tab's.
             // They are two crates that do not know each other, so the map is
-            // here. NOT `cfg(feature = "cloud")`-gated (owner ruling
-            // 2026-09-23: the row it drives moved off the login overlay onto
-            // `UserSettingsState`, same reasoning `nick_status` below
-            // already gives for its own field).
+            // here. The row lives on `UserSettingsState` (owner ruling
+            // 2026-09-23), the round trip is the server's: without it there
+            // is no outcome to show.
+            #[cfg(not(feature = "cloud"))]
+            let redeem_status: Option<mlc_app_layout::ui::modal_settings::RedeemStatus> = None;
+            #[cfg(feature = "cloud")]
             let redeem_status = if !self.updater_handle.redeem_rx.has_changed().unwrap_or(false) {
                 // Only on the edge. The channel keeps its last outcome for the
                 // life of the process, so copying it every frame would put
@@ -7154,8 +7186,10 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             };
             // Outcome of the last submitted account nickname. `NickState` is
             // the updater's word for it; `NickStatus` is the settings row's.
-            // Same "compiles in every build" reasoning as `redeem_status`
-            // above.
+            // Same road as `redeem_status` above.
+            #[cfg(not(feature = "cloud"))]
+            let nick_status: Option<mlc_app_layout::ui::modal_settings::NickStatus> = None;
+            #[cfg(feature = "cloud")]
             let nick_status = if !self.updater_handle.nick_rx.has_changed().unwrap_or(false) {
                 None
             } else {
@@ -7403,6 +7437,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // drained). Edge-triggered same as `redeem_rx`/`nick_rx` above.
             // Only facts a person needs to react to surface here —
             // `Idle`/`Syncing`/`Completed` are routine chatter, not events.
+            #[cfg(feature = "cloud")]
             if self.updater_handle.sync_status_rx.has_changed().unwrap_or(false) {
                 let event: Option<(&'static str, String, bool)> =
                     match &*self.updater_handle.sync_status_rx.borrow_and_update() {
@@ -8171,6 +8206,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             // otherwise send telemetry full of zeros). `total_bars` sums the
             // same per-window bubble count the perf panel computes, just
             // aggregated across every open window instead of one.
+            #[cfg(feature = "cloud")]
             {
                 let total_bars: u64 = self
                     .windows

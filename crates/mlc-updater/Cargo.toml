@@ -1,3 +1,9 @@
+# The server's client: the account (sign-in by OAuth or a device code, the
+# nickname, gift and trial codes, the tier), cloud sync, the forum, the
+# messages, the shared charts — and the self-update and the telemetry that
+# ask the same host. Nothing in it runs without that server, so the crate has
+# no feature of its own: the native shell (`mylittlechart`) takes it as a
+# dependency only with `cloud`, and a serverless build compiles none of it.
 [package]
 name = "mylittlechart-updater"
 version.workspace = true

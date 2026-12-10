@@ -52,6 +52,7 @@ impl App<'_> {
                 // Telemetry's screen_width/screen_height — last-resized window
                 // wins, same "one deterministic value across N windows" choice
                 // already made for other single-scalar snapshots (see App::telemetry).
+                #[cfg(feature = "cloud")]
                 self.telemetry.set_screen_size(size.width, size.height);
             }
         }
